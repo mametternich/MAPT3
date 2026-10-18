@@ -90,7 +90,7 @@ for model,frame in model_frame_pairs:
 
     # Optimization function
     optimize(path2h5file, pthreshold, ofilename, output_path='./OPTIMIZED',\
-            plot_missed = False, add_missedPlates = True, overlap_order = 0, geographic_search = 1, \
+            small_plate=Project.polyminsize,plot_missed = False, add_missedPlates = True, overlap_order = 0, geographic_search = 1, \
             edges_detection_method='paraview',verbose_edgesExtraction=False,\
             simplex_threshold = 0.01,hidden=True,fig_path=savefigpath)
 

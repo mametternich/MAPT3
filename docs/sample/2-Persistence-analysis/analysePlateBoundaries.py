@@ -27,13 +27,20 @@ from MAPT3.tessellation import PlateGather
 
 path  = './OPTIMIZED/'
 drive = '/Volumes/MarsBook'
-models = ['Dys50-sc']
+models = ['fDys30-sc']
 
 # Set allframes to True to automatically detect all available frames,
 # or False to use the manually specified frames list below
 allframes = False
 # frames = [720, 740, 760, 780, 800, 820, 840, 860, 880, 900]
-frames = [1032]
+frames = [1045]
+
+plotPBType = False
+if allframes: plotPBType = False 
+export_boundaries = False
+output_boundaries_dir = os.path.expanduser('~/Documents/MATLAB/data/MAPT3_boundaries')
+output_matlab_dir = os.path.expanduser('~/Documents/MATLAB/data/PBratios')
+output_dir = os.path.expanduser('~/Documents/Earth/Figures/PlateBoundaries/')
 
 # AUTO-DETECT FRAMES IF REQUESTED
 frames_by_model = {}
@@ -56,23 +63,6 @@ if allframes:
 else:
     called_pairs = list(zip(models, frames))
 
-# n_called = len(called_pairs)
-# called_models = np.array([m for m, _ in called_pairs], dtype=object)
-# called_frames = np.array([f for _, f in called_pairs], dtype=np.int32)
-# valid_mask = np.zeros(n_called, dtype=bool)
-# frame_data = {}
-# for idx, (model_name, frame) in enumerate(called_pairs):
-#     frame_info = prepare_frame_distributions(path, model_name, frame)
-#     if frame_info is not None:
-#         frame_data[(model_name, frame)] = frame_info
-#         valid_mask[idx] = True
-
-# if not np.any(valid_mask):
-#     print('WARNING: No valid frames with usable plates were found. Nothing to plot.')
-
-output_dir = os.path.expanduser('~/Documents/Earth/Figures/PlateBoundaries/')
-
-print('iteration = ', called_pairs)
 # ---- Calculate types of boundaries for each frame and model
 model_to_idx = {m: j for j, m in enumerate(models)}
 frac_sum_by_model = np.zeros((4, len(models)))
@@ -142,7 +132,7 @@ for i, (model_name, frame) in enumerate(called_pairs):
 
         # Compute the type of boundary based on the sign of the divergence
         # pg = pg.boundariesDiagnotic(plot=True)
-        [convf,divf,traf,othf] = pg.boundariesDiagnostic_MM(plateID=None,plot=True)
+        [convf,divf,traf,othf] = pg.boundariesDiagnostic_MM(plateID=None,plot=plotPBType)
 
         # Fraction of each plate time (global)
         # number of points detected as X / total number of points (for all boundaries) 
@@ -172,6 +162,19 @@ for i, (model_name, frame) in enumerate(called_pairs):
         print(f"Length of divergent boundaries: {divl:.0f} km")
         print(f"Length of transform boundaries: {trafl:.0f} km")
         print(f"Length of other boundaries: {othl:.0f} km")
+
+        # Save plate boundary data to MATLAB file
+        if export_boundaries:
+            matlab_filename = f'{model_name}_{frame:05d}.mat'
+            matlab_filepath = os.path.join(output_boundaries_dir, matlab_filename)
+            savemat(matlab_filepath, {
+                'lonb': pg.lonb,
+                'latb': pg.latb,
+                'pbtype': pg.pbtype,
+                'hdivb': pg.hdivb,
+                'hvorb': pg.hvorb,
+                'vrb': pg.vrb
+            })
     else:
         print("No plate boundaries detected, skipping perimeter and length calculations. Entering NaNs.")
         convf = np.nan
@@ -198,8 +201,6 @@ np.divide(
 )
 
 # Save average boundary fractions per model to MATLAB files
-output_matlab_dir = '/Users/marlametternich/Documents/MATLAB/data/PBratios'
-os.makedirs(output_matlab_dir, exist_ok=True)
 for j, m in enumerate(models):
     print(f"Average fractions for {m}: convf={frac_ave_by_model[0, j]:.4f}, divf={frac_ave_by_model[1, j]:.4f}, traf={frac_ave_by_model[2, j]:.4f}, othf={frac_ave_by_model[3, j]:.4f} (valid frames={frac_valid_count_by_model[j]})")
 

@@ -6,6 +6,7 @@
 """
 
 # External dependencies:
+import h5py
 import numpy as np
 import matplotlib.pyplot as plt
 import cartopy.crs as ccrs
@@ -133,6 +134,43 @@ def rigid(pgi,pID,wx,wy,wz,P1,P2,P1c=Project.P1c,P2c=Project.P2c,fragment_size=P
             return False
     else:
         return False
+
+
+
+def plates_rigidity(pg,path2param,flag='realrigidity'):
+    """
+    Returns the rigidity of every plate of a PlateGather as decided during the
+    optimization (MAPT3.optimize.optimize), read from the _optimized_param.h5
+    file, so that no rigidity test has to be recomputed (MARLA).
+    The flags are stored per point and matched on pointID, so this stays valid
+    if plates are renumbered or filtered after loading.
+
+    Args:
+        pg (MAPT3.tessellation.PlateGather): plates, e.g. loaded from an _optimized.h5 file
+        path2param (str): path to the corresponding _optimized_param.h5 file
+        flag (str, optional): per-point field of the param file to use:
+                    'realrigidity': True if the point belongs to a polygon that passed
+                                    the rigidity test (even if it was then cut by overlaps)
+                    'rigidity':     same, but False for the parts of rigid polygons
+                                    saved in flexible mode because of overlaps
+                    Defaults: flag = 'realrigidity'
+
+    Returns:
+        plate_rigidity (dict): {plateID: True if rigid, False otherwise}
+    """
+    fid = h5py.File(path2param,'r')
+    pointID = np.array(fid['pointID'])
+    rigidity = np.array(fid[flag]).astype(bool)
+    fid.close()
+    sorter = np.argsort(pointID)
+    loc = sorter[np.minimum(np.searchsorted(pointID,pg.pointID,sorter=sorter),len(sorter)-1)]
+    found = pointID[loc] == pg.pointID
+    plate_rigidity = {}
+    for pID in np.unique(pg.plateID):
+        mask = (pg.plateID == pID) * found
+        # majority vote: points of a final plate share the same flag (a few may be missing)
+        plate_rigidity[pID] = bool(np.count_nonzero(mask) > 0 and np.mean(rigidity[loc[mask]]) >= 0.5)
+    return plate_rigidity
 
 
 

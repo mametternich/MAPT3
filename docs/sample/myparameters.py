@@ -20,7 +20,6 @@ nop = 100000 # A.J. Largely enough for Marla model
 # Radius of the convection model surface
 # (type: float):
 modelRadius = 2.2 # A.J. if you adim the mesh as I did, you need to update this here.
-# modelRadius = 6356731.0      # Earth radius in meters
 
 # Planetary model (type: MAPT3.planetaryModels):
 from MAPT3.planetaryModels import Earth
@@ -30,7 +29,7 @@ planetaryModel = Earth
 # below the inversion of the velocity field
 # is not computed and the polygon is not
 # considered as a plate (type: int):
-polyminsize = 20 # A.J. From what I see of your horizontal resolution, you may want to lower this parameter 
+polyminsize = 5 # ~40000 km^2 for Marla model
 
 # --- Tessellation
 
@@ -57,7 +56,7 @@ rseed = 5730
 # considered as rigid.
 # (area in number of surface point (here
 # by default, 0.8% total surface))
-fragment_size = int(nop*0.8/100)
+# fragment_size = int(nop*0.8/100) # ~800 has not been used for optimization.py so far, so take default
 
 
 

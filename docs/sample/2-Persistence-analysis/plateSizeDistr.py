@@ -22,9 +22,9 @@ import glob
 from MAPT3.generics import intstringer
 from MAPT3.tessellation import PlateGather
 # import MAPT3.tessellation
-from MAPT3.rigidity import rigid as rigid_rigidity  # Use alias to avoid conflict
+from MAPT3.rigidity import plates_rigidity
 from MAPT3.project import Project
-from MAPT3.optimize import resampling_param
+from frameToTime import get_frame_times  # frame -> model time, read from StagYY output on the hard drives
 
 # Scientific colour map importation
 import sys
@@ -179,15 +179,12 @@ def prepare_frame_distributions(path, model_name, frame, path_to_sizedistrData=N
         # Loop through each plate, test rigidity and plate area
         unique_plateIDs = np.unique(pg.plateID)
         rigid_plate_mask = np.zeros(pg.nop, dtype=bool)
+        myfile = f'{model_name}_{frame:05d}'
+        plate_rigidity = plates_rigidity(pg, f'{path}{myfile}_optimized_param.h5')  # as decided during the optimization
         for pID in unique_plateIDs:
             plate_area = float(pg.surfdim[pID])
 
-            surf = np.count_nonzero(pg.plateID == pID)
-            r = resampling_param(surf)
-            wx, wy, wz = pg.get_rotation(pID, r=r, plot=False)
-            P1 = pg.P11
-            P2 = pg.P12
-            is_rigid = rigid_rigidity(pg, pID, wx, wy, wz, P1, P2)
+            is_rigid = plate_rigidity[pID]
             rigid_plate_mask[pID] = is_rigid
 
             if not is_rigid:
@@ -279,14 +276,30 @@ def calc_1d_wasserstein(x_ref, ccdf_ref, x_target, ccdf_target):
 models = []
 # models.append('fDys30-T0init1600')
 
-models.append('fDys20-sc') # 38% non-rigid
-models.append('fDys30-sc') # 30% non-rigid
-models.append('fDys40-sc') # 1% non-rigid
-models.append('fDys50-sc') # 0% non-rigid (stagnant lid)
-models.append('fDys20_eta20-sc') # 33% non-rigid 
-models.append('fDys30_eta20-sc') # 37% non-rigid
-models.append('fDys40_eta20-sc')
-models.append('fDys50_eta20-sc')
+# models.append('fDys20-sc') # 38% non-rigid
+models.append('Dys20-sc')   # 9.3% non-rigid
+# models.append('Dys20-pan')
+# models.append('fDys30-sc') # 30% non-rigid
+models.append('Dys30-sc')   # 6.5% non-rigid
+# models.append('Dys30-pan')
+# models.append('fDys40-sc') # 1% non-rigid
+models.append('Dys40-sc')   #5.0% non-rigid
+# models.append('Dys40-pan')
+# models.append('fDys50-sc') # 0% non-rigid (stagnant lid)
+models.append('Dys50-sc')   #4.6% non-rigid
+# models.append('Dys50-pan')
+# models.append('fDys20_eta20-sc') # 33% non-rigid 
+models.append('Dys20_eta20-sc')     #8.8% non-rigid
+# models.append('Dys20_eta20-pan')
+# models.append('fDys30_eta20-sc') # 37% non-rigid
+models.append('Dys30_eta20-sc')     #4.6% non-rigid
+# models.append('Dys30_eta20-pan')
+# models.append('fDys40_eta20-sc')
+models.append('Dys40_eta20-sc')     #3.0% non-rigid
+# models.append('Dys40_eta20-pan')
+# models.append('fDys50_eta20-sc')
+models.append('Dys50_eta20-sc')     #6.0% non-rigid
+# models.append('Dys50_eta20-pan')
 
 # models.append('fDys20-ysg-sc')
 # models.append('fDys30-ysg-sc') # 27% non-rigid
@@ -299,7 +312,7 @@ models.append('fDys50_eta20-sc')
 
 # models.append('fDys30_eta20-sc')
 
-allframes = False # True = automatically detect all available frames, False to use the manually specified frames list below
+allframes = True # True = automatically detect all available frames, False to use the manually specified frames list below
 WSD_to_imposed_models = False # requires inputting alternating self-consistent and imposed models in the 'models' list above
 filtering = True       # filter out non-rigid plates
 size_cutoff = 48400    # km^2: minimum plate size to consider (220x220km, as per Janin et al. 2025)
@@ -307,16 +320,19 @@ plot_CCDF_PDF_together = False
 plot_theoCurve = True  # include theoretical curve of Alexandre Janin
 plotSpread = False # only if allframes = True
 plot_step = True  # use step plots for CCDF/PDF instead of line plots
+plot_vs_time = True  # total plate count vs model time [Myr] (from StagYY output on the hard drives) instead of vs frame
 frames = [1057,1045,1017,1032,1046,1052,1016,1021] #for eta21-eta20-sc mods
 # frames = [1071,1045,1034,1032,1096,1053,1020,1021] #for ysg-sc mods (eta21/eta20)
 # frames = [1032, 1045, 1045, 1052]
+# frames = [1057,1054,1045,1045,1017,1012,1032,1032] #for eta21 free/plate-driven
 
 # Plotting-related
+font_size = 16
 # pdf
 slim0 = 45000
-slim1 = 2.5e8
-ylim0 = 5e-12
-ylim1 = 2e-5
+slim1 = 5.2e8        # Earth surface area = 5.1e8 km^2
+ylim0 = 1e-11
+ylim1 = 1e-4
 
 # Some paths
 path_to_sizedistrData = '/Users/marlametternich/Documents/Code/MAPT3/MAPT3/Bird_2003_Table1_SurfaceSteradian.npy'
@@ -327,6 +343,7 @@ else:
     output_dir = os.path.expanduser('~/Documents/Earth/Figures/PlateSizeDistr/')
 if plot_CCDF_PDF_together:
     combined_output_dir = '/Users/marlametternich/Documents/Earth/Figures/PlateSizeDistr/CCDF+PDF/'
+os.makedirs(output_dir, exist_ok=True)
 
 # Color palette (converted from the provided Matlab-style matrix)
 cmap = [
@@ -344,8 +361,8 @@ cmap = [
     # (0.7686, 0.6118, 0.5804),  # light brown 12
     (0.8902, 0.4667, 0.7608),  # pink 13
     # (0.9686, 0.7137, 0.8235),  # light pink 14
-    (0.4980, 0.4980, 0.4980),  # gray 15
-    (0.7804, 0.7804, 0.7804),  # light gray 16
+    # (0.4980, 0.4980, 0.4980),  # gray 15
+    # (0.7804, 0.7804, 0.7804),  # light gray 16
     (0.7373, 0.7412, 0.1333),  # yellow 17
     (0.8588, 0.8588, 0.5529),  # light yellow 18
     (0.0902, 0.7451, 0.8118),  # cyan 19
@@ -450,7 +467,6 @@ for idx in valid_indices:
         W_by_pair[idx] = W_value
         print(f'Wasserstein distance for model {model_name} frame {frame} is {W_value:.3f}')
 
-os.makedirs(output_dir, exist_ok=True)
 for group_name, group_indices in group_defs:
     group_indices = np.asarray(group_indices, dtype=np.int32)
     group_valid_indices = group_indices[valid_mask[group_indices]]
@@ -468,9 +484,11 @@ for group_name, group_indices in group_defs:
         fig1 = plt.figure(figsize=(8, 6))
         ax1 = fig1.add_subplot(111)
         ax1_pdf = ax1.twinx()
-        ax1.set_xlabel('Plate area (km'+r'$^2$'+')', fontweight='bold', fontname='Georgia', fontsize=14)
-        ax1.set_ylabel('Plate count', fontweight='bold', fontname='Georgia', fontsize=14)
-        ax1_pdf.set_ylabel('Probability Density', fontweight='bold', fontname='Georgia', fontsize=14)
+        ax1.set_xlabel('Plate area (km'+r'$^2$'+')', fontweight='bold', fontname='Georgia', fontsize=font_size)
+        ax1.set_ylabel('Plate count', fontweight='bold', fontname='Georgia', fontsize=font_size)
+        ax1_pdf.set_ylabel('Probability Density', fontweight='bold', fontname='Georgia', fontsize=font_size)
+        ax1.tick_params(labelsize=font_size - 4)
+        ax1_pdf.tick_params(labelsize=font_size - 4)
         ax1.set_xscale('log')
         ax1.set_yscale('log')
         ax1_pdf.set_yscale('log')
@@ -491,7 +509,7 @@ for group_name, group_indices in group_defs:
             midpoints = (bins[:-1] + bins[1:]) / 2
             bins_Bird_mid = (bins_Bird[:-1] + bins_Bird[1:]) / 2.0
 
-            color = cmap[i % len(cmap)]
+            color = cmap[models.index(model_name) % len(cmap)]
 
             if not bird_plotted_ccdf:
                 mask_bird_cumul = ~np.isnan(cumul_Bird) & (cumul_Bird > 0)
@@ -512,11 +530,25 @@ for group_name, group_indices in group_defs:
             model_handles.extend(line_ccdf)
             model_labels.extend([model_name])
 
+        if not allframes:
+            plotted_models = {called_models[idx] for idx in group_valid_indices}
+            for model_name in models:
+                if model_name not in plotted_models:
+                    model_handles.append(Line2D([], [], color=cmap[models.index(model_name) % len(cmap)],
+                                                 linestyle='-', linewidth=1.5, label=model_name))
+                    model_labels.append(model_name)
+
         style_handles = [
             Line2D([0], [0], color='k', linestyle='-', linewidth=2, label='CCDF'),
             Line2D([0], [0], color='k', linestyle='--', linewidth=2, label='PDF'),
         ]
-        ax1.legend(model_handles + style_handles, model_labels + ['CCDF', 'PDF'], loc='best')
+        handles_by_label = dict(zip(model_labels, model_handles))
+        ordered_model_labels = [label for label in ['Bird (2003)'] if label in handles_by_label]
+        ordered_model_labels.extend(model_name for model_name in models if model_name in handles_by_label)
+        ordered_model_handles = [handles_by_label[label] for label in ordered_model_labels]
+        ax1.legend(ordered_model_handles + style_handles,
+                   ordered_model_labels + ['CCDF', 'PDF'], loc='best', fontsize=font_size-6,
+               framealpha=1, facecolor='white')
 
         outpath = os.path.join(combined_output_dir, group_name + '_' + '-'.join(models) + '_CCDF+PDF.png')
         fig1.savefig(outpath, dpi=300, transparent=True, bbox_inches='tight')
@@ -537,8 +569,9 @@ for group_name, group_indices in group_defs:
 
     fig1 = plt.figure(figsize=(8, 6))
     ax1 = fig1.add_subplot(111)
-    ax1.set_xlabel('Plate area (km'+r'$^2$'+')', fontweight='bold', fontname='Georgia', fontsize=14)
-    ax1.set_ylabel('Probability Density', fontweight='bold', fontname='Georgia', fontsize=14)
+    ax1.set_xlabel('Plate area (km'+r'$^2$'+')', fontweight='bold', fontname='Georgia', fontsize=font_size)
+    ax1.set_ylabel('Probability Density', fontweight='bold', fontname='Georgia', fontsize=font_size)
+    ax1.tick_params(labelsize=font_size - 4)
     ax1.set_xscale('log')
     ax1.set_yscale('log')
     ax1.grid(True, which='both', linewidth=0.2, alpha=0.45, color='0.5')
@@ -563,7 +596,7 @@ for group_name, group_indices in group_defs:
                 t_area = cy_area[msimu]
                 t_pdf = cy_pdf[msimu]
                 mask = ~np.isnan(t_pdf) & (t_pdf > 1e-25)
-                ax1.plot(t_area[mask], t_pdf[mask], color="#B06010", linewidth=2, label='Theoretical curve (Janin et al. 2025)')
+                ax1.plot(t_area[mask], t_pdf[mask], color='k', linewidth=2, label='Theoretical curve (Janin, submitted)')
             first = False
 
         mask_pdf = ~np.isnan(pdf) & (pdf > 0)
@@ -574,21 +607,39 @@ for group_name, group_indices in group_defs:
             else:
                 ax1.plot(midpoints[mask_pdf], pdf[mask_pdf], linestyle='-', linewidth=1.5, color=color)
         else:
+            model_color = cmap[models.index(model_name) % len(cmap)]
             if plot_step:
                 ax1.step(midpoints[mask_pdf], pdf[mask_pdf], linestyle='-', linewidth=1.5,
-                         color=cmap[i % len(cmap)], label=model_name)
+                         color=model_color, label=model_name)
             else:
                 ax1.plot(midpoints[mask_pdf], pdf[mask_pdf], linestyle='-', linewidth=1.5,
-                         color=cmap[i % len(cmap)], label=model_name)
+                         color=model_color, label=model_name)
             ax1.set_xlim(slim0,slim1)
             ax1.set_ylim(ylim0,ylim1)
 
-    ax1.legend(loc='best')
+    if not allframes:
+        plotted_models = {called_models[idx] for idx in group_valid_indices}
+        handles, labels = ax1.get_legend_handles_labels()
+        handles_by_label = dict(zip(labels, handles))
+        for model_name in models:
+            if model_name not in plotted_models:
+                handles_by_label[model_name] = Line2D(
+                    [], [], color=cmap[models.index(model_name) % len(cmap)],
+                    linestyle='-', linewidth=1.5, label=model_name)
+        ordered_labels = [label for label in ('Bird (2003)', 'Theoretical curve (Janin, submitted)')
+                          if label in handles_by_label]
+        ordered_labels.extend(models)
+        ax1.legend([handles_by_label[label] for label in ordered_labels],
+                   ordered_labels, loc='upper right', fontsize=font_size-6,
+                   framealpha=1, facecolor='white')
+    else:
+        ax1.legend(loc='upper right', fontsize=font_size-6, framealpha=1, facecolor='white')
     if allframes:
         sm = plt.cm.ScalarMappable(cmap=imola_cmap, norm=norm_idx)
         sm.set_array([])
         cbar = fig1.colorbar(sm, ax=ax1, pad=0.02, fraction=0.05)
-        cbar.set_label('Frame', fontweight='bold', fontname='Georgia', fontsize=12)
+        cbar.set_label('Frame', fontweight='bold', fontname='Georgia', fontsize=font_size)
+        cbar.ax.tick_params(labelsize=font_size - 4)
         cbar.set_ticks([0, max(1, len(group_valid_indices) - 1)])
         cbar.set_ticklabels([str(min_frame), str(max_frame)])
         fname = group_name + '_' + format_frame_list(frames_used, width=5) + '-pdf.png'
@@ -602,13 +653,22 @@ for group_name, group_indices in group_defs:
     # === Complementary cumulative plot (CCDF) ===
     fig2 = plt.figure(figsize=(8, 6))
     ax2 = fig2.add_subplot(111)
-    ax2.set_xlabel('Plate area (km'+r'$^2$'+')', fontweight='bold', fontname='Georgia', fontsize=14)
-    ax2.set_ylabel('Plate count', fontweight='bold', fontname='Georgia', fontsize=14)
+    ax2.set_xlabel('Plate area (km'+r'$^2$'+')', fontweight='bold', fontname='Georgia', fontsize=font_size)
+    ax2.set_ylabel('Cumulative plate count', fontweight='bold', fontname='Georgia', fontsize=font_size)
+    ax2.tick_params(labelsize=font_size - 4)
     ax2.set_xscale('log')
     ax2.set_yscale('log')
     ax2.grid(True, which='both', linewidth=0.2, alpha=0.45, color='0.5')
 
     x_models_all = []
+    first_model_name = called_models[group_valid_indices[0]]
+    first_frame = int(called_frames[group_valid_indices[0]])
+    _, _, _, _, _, cumul_bins_Bird, cumul_Bird = frame_data[(first_model_name, first_frame)]['log']
+    if plot_step:
+        ax2.step(cumul_bins_Bird, cumul_Bird, linestyle='--', linewidth=2, c='0.5', label='Bird (2003)')
+    else:
+        ax2.plot(cumul_bins_Bird, cumul_Bird, linestyle='--', linewidth=2, c='0.5', label='Bird (2003)')
+
     for i, idx in enumerate(group_valid_indices):
         model_name = called_models[idx]
         frame = int(called_frames[idx])
@@ -625,15 +685,13 @@ for group_name, group_indices in group_defs:
             else:
                 ax2.plot(bins[mask_cumul], cumul[mask_cumul], linestyle='-', linewidth=1.5, color=color)
         else:
+            model_color = cmap[models.index(model_name) % len(cmap)]
             if plot_step:
                 ax2.step(bins[mask_cumul], cumul[mask_cumul], linestyle='-', linewidth=1.5,
-                         color=cmap[i % len(cmap)], label=model_name)
+                         color=model_color, label=model_name)
             else:
                 ax2.plot(bins[mask_cumul], cumul[mask_cumul], linestyle='-', linewidth=1.5,
-                     color=cmap[i % len(cmap)], label=model_name)
-
-    # Bird curve (same for each frame, so reusing last loaded values is fine)
-    ax2.plot(cumul_bins_Bird, cumul_Bird, linestyle='--', linewidth=2, c='0.5', label='Bird (2003)')
+                     color=model_color, label=model_name)
 
     if allframes and plotSpread and len(x_models_all) > 0:
         xmin = min(x.min() for x in x_models_all)
@@ -661,15 +719,31 @@ for group_name, group_indices in group_defs:
                      yerr=spread_counts[max_spread_id] / 2, color='magenta', fmt='o',
                      markersize=3, elinewidth=0.7,
                      label=f'Max spread: {spread_counts[max_spread_id]:.2f} at {10**spread_x_ref[max_spread_id]:.2e} $\\mathrm{{km^2}}$')
-        ax2.set_xlim(ax1.get_xlim())
-        ax2.set_ylim(0.5, 2*10**2)
 
-    ax2.legend(loc='best')
+    ax2.set_xlim(slim0,slim1)
+    ax2.set_ylim(0.5, 2*10**2)
+
+    if not allframes:
+        plotted_models = {called_models[idx] for idx in group_valid_indices}
+        handles, labels = ax2.get_legend_handles_labels()
+        handles_by_label = dict(zip(labels, handles))
+        for model_name in models:
+            if model_name not in plotted_models:
+                handles_by_label[model_name] = Line2D(
+                    [], [], color=cmap[models.index(model_name) % len(cmap)],
+                    linestyle='-', linewidth=1.5, label=model_name)
+        ordered_labels = [label for label in ['Bird (2003)'] if label in handles_by_label]
+        ordered_labels.extend(model_name for model_name in models if model_name in handles_by_label)
+        ordered_labels.extend(label for label in labels if label not in ordered_labels)
+        # ax2.legend([handles_by_label[label] for label in ordered_labels],
+        #            ordered_labels, loc='best', fontsize=font_size-6,
+        #            framealpha=1, facecolor='white')
     if allframes:
         sm = plt.cm.ScalarMappable(cmap=imola_cmap, norm=norm_idx)
         sm.set_array([])
         cbar = fig2.colorbar(sm, ax=ax2, pad=0.02, fraction=0.05)
-        cbar.set_label('Frame', fontweight='bold', fontname='Georgia', fontsize=12)
+        cbar.set_label('Frame', fontweight='bold', fontname='Georgia', fontsize=font_size)
+        cbar.ax.tick_params(labelsize=font_size - 4)
         cbar.set_ticks([0, max(1, len(group_valid_indices) - 1)])
         cbar.set_ticklabels([str(min_frame), str(max_frame)])
         if plotSpread:
@@ -693,10 +767,11 @@ if allframes:
     
     fig3 = plt.figure(figsize=(8, 6))
     ax3 = fig3.add_subplot(111)
-    ax3.set_xlabel('Frame', fontweight='bold', fontname='Georgia', fontsize=14)
-    ax3.set_ylabel('Total plate count', fontweight='bold', fontname='Georgia', fontsize=14)
+    ax3.set_xlabel('Time [Myr]' if plot_vs_time else 'Frame', fontweight='bold', fontname='Georgia', fontsize=font_size)
+    ax3.set_ylabel('Total plate count', fontweight='bold', fontname='Georgia', fontsize=font_size)
+    ax3.tick_params(labelsize=font_size - 4)
 
-    for model_name in models:   # STILL TO DO: make sure correct value for correct model is saved
+    for model_name in models:
         model_mask = called_models == model_name
         model_valid_mask = model_mask & np.isfinite(W_by_pair)
         model_valid_frames = np.sort(called_frames[model_valid_mask]) if np.any(model_valid_mask) else np.array([], dtype=np.int32)
@@ -705,8 +780,9 @@ if allframes:
             W_ave = float(np.nanmean(W_by_pair[model_valid_mask]))
             print(f'Average Wasserstein distance for {model_name} W_ave = {W_ave:4.2f}')
         else:
-            print(f'No valid frames for {model_name}, skipping Wasserstein export and plot entry.')
-            continue
+            print(f'No valid frames for {model_name}, exporting NaN values.')
+            W_ave = np.nan
+            # continue
 
         if model_valid_frames.size > 0:
             model_min_frame = int(np.min(model_valid_frames))
@@ -730,7 +806,8 @@ if allframes:
         print(f"Saved average WSD distance to {matlab_filepath}")
 
         # Also plot total number of plates vs time for all models
-        model_valid_indices = np.where(model_valid_mask)[0]
+        # (all frames with usable plates, independent of whether a WSD could be computed)
+        model_valid_indices = np.where(model_mask & valid_mask)[0]
         model_total_plate_count = []
         model_frames_for_plot = []
 
@@ -745,21 +822,38 @@ if allframes:
                 model_frames_for_plot.append(frame)
                 model_total_plate_count.append(float(cumul[0]))
 
-        if len(model_frames_for_plot) > 0:
+        model_x_for_plot = model_frames_for_plot
+        if plot_vs_time and len(model_frames_for_plot) > 0:
+            frame_times = get_frame_times(model_name, model_frames_for_plot)
+            keep = [i for i, frame in enumerate(model_frames_for_plot) if frame in frame_times]
+            model_x_for_plot = [frame_times[model_frames_for_plot[i]] for i in keep]
+            model_total_plate_count = [model_total_plate_count[i] for i in keep]
+
+        if len(model_x_for_plot) > 0:
             model_color = cmap[models.index(model_name) % len(cmap)]
-            ax3.plot(model_frames_for_plot, model_total_plate_count,
+            ax3.plot(model_x_for_plot, model_total_plate_count,
                      linestyle='-', marker='o', linewidth=1.5, markersize=4,
                      color=model_color, label=model_name)
         else:
             print(f'No valid cumulative[0] values to plot for {model_name}.')
 
     if len(ax3.lines) > 0:
-        ax3.legend(loc='best')
+        handles, labels = ax3.get_legend_handles_labels()
+        handles_by_label = dict(zip(labels, handles))
+        for model_name in models:
+            if model_name not in handles_by_label:
+                handles_by_label[model_name] = Line2D(
+                    [], [], color=cmap[models.index(model_name) % len(cmap)],
+                    linestyle='-', linewidth=1.5, marker='o', markersize=4, label=model_name)
+        ordered_labels = [model_name for model_name in models if model_name in handles_by_label]
+        ax3.legend([handles_by_label[label] for label in ordered_labels],
+                   ordered_labels, loc='best', fontsize=font_size-6,
+                   framealpha=1, facecolor='white')
         # ax3.grid(True, linestyle='--', linewidth=0.5, alpha=0.5)
         fig3.tight_layout()
-        outpath3 = os.path.join('/Users/marlametternich/Documents/Earth/Figures/PlateSizeDistr/', 'allmodels_total_plates_vs_frame.png')
+        outpath3 = os.path.join('/Users/marlametternich/Documents/Earth/Figures/PlateSizeDistr/', 'allmodels_total_plates_vs_' + ('time' if plot_vs_time else 'frame') + '.png')
         fig3.savefig(outpath3, dpi=300, transparent=True, bbox_inches='tight')
-        print(f"Saved total-plates-vs-frame figure to {outpath3}")
+        print(f"Saved total-plate-count figure to {outpath3}")
     else:
         print('No valid total-plate-count data available. Fig3 was not saved.')
 
