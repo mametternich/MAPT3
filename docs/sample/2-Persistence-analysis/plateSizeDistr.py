@@ -308,7 +308,6 @@ WSD_to_imposed_models = False # pairs each plate-driven model (e.g. Dys30-sc) wi
 WSD_to_Bird2003 = False # requires Bird 2003 reference distribution in the 'path_to_sizedistrData' variable below
 filtering = True       # filter out non-rigid plates
 size_cutoff = 48400    # km^2: minimum plate size to consider (220x220km, as per Janin et al. 2025)
-plot_CCDF_PDF_together = False
 plot_theoCurve = True  # include theoretical curve of Alexandre Janin
 plotSpread = False # only if allframes = True
 plot_step = True  # use step plots for CCDF/PDF instead of line plots
@@ -330,8 +329,6 @@ if allframes:
     output_dir = os.path.expanduser('~/Documents/Earth/Figures/PlateSizeDistr/OneModel/')
 else:
     output_dir = os.path.expanduser('~/Documents/Earth/Figures/PlateSizeDistr/')
-if plot_CCDF_PDF_together:
-    combined_output_dir = '/Users/marlametternich/Documents/Earth/Figures/PlateSizeDistr/CCDF+PDF/'
 os.makedirs(output_dir, exist_ok=True)
 
 # Fallback palette for models that don't match the free/plate-driven + yield-stress naming
@@ -374,7 +371,7 @@ def model_key(model_name):
     match = re.search(r'ys(\d+)', model_name)
     return model_name.startswith('f'), (int(match.group(1)) if match else None)
 
-def model_color(model_name):
+def get_model_color(model_name):
     key = model_key(model_name)
     if key in model_cmap:
         return model_cmap[key]
@@ -403,8 +400,6 @@ elif last_frame:
         print(f'Last frame for {model_name}: {frames[-1]}')
 if not allframes and len(models)<len(frames): allframes = True  # plots multiple time steps for 1 model only
 if not allframes: plotSpread = False
-if plot_CCDF_PDF_together and (allframes or plotSpread):
-    raise ValueError('plot_CCDF_PDF_together can only be used when allframes is False and plotSpread is False.')
 if not allframes and (WSD_to_imposed_models or WSD_to_Bird2003):
     print('WARNING: WSD is only computed when allframes is True. Setting WSD_to_imposed_models and WSD_to_Bird2003 to False.')
 if not allframes:
@@ -521,81 +516,6 @@ for group_name, group_indices in group_defs:
     max_frame = int(np.max(called_frames[group_valid_indices]))
     norm_idx = plt.Normalize(vmin=0, vmax=max(1, len(group_valid_indices) - 1))
 
-    if plot_CCDF_PDF_together:
-        fig1 = plt.figure(figsize=(8, 6))
-        ax1 = fig1.add_subplot(111)
-        ax1_pdf = ax1.twinx()
-        ax1.set_xlabel('Plate area (km'+r'$^2$'+')', fontweight='bold', fontname='Georgia', fontsize=font_size)
-        ax1.set_ylabel('Plate count', fontweight='bold', fontname='Georgia', fontsize=font_size)
-        ax1_pdf.set_ylabel('Probability Density', fontweight='bold', fontname='Georgia', fontsize=font_size)
-        ax1.tick_params(labelsize=font_size - 4)
-        ax1_pdf.tick_params(labelsize=font_size - 4)
-        ax1.set_xscale('log')
-        ax1.set_yscale('log')
-        ax1_pdf.set_yscale('log')
-        ax1_pdf.set_ylim(1e-12, 1e-5)
-
-        bird_plotted_ccdf = False
-        bird_plotted_pdf = False
-        model_handles = []
-        model_labels = []
-
-        for i, idx in enumerate(group_valid_indices):
-            model_name = called_models[idx]
-            frame = int(called_frames[idx])
-            bins, cumul, pdf_log, bins_Bird, pdfBird, cumul_bins_Bird, cumul_Bird = frame_data[(model_name, frame)]['log']
-
-            mask_cumul = ~np.isnan(cumul) & (cumul > 0)
-            mask_pdf = ~np.isnan(pdf_log) & (pdf_log > 0)
-            midpoints = (bins[:-1] + bins[1:]) / 2
-            bins_Bird_mid = (bins_Bird[:-1] + bins_Bird[1:]) / 2.0
-
-            color = model_color(model_name)
-
-            if not bird_plotted_ccdf:
-                mask_bird_cumul = ~np.isnan(cumul_Bird) & (cumul_Bird > 0)
-                if np.any(mask_bird_cumul):
-                    line = ax1.plot(cumul_bins_Bird[mask_bird_cumul], cumul_Bird[mask_bird_cumul], linestyle='-', linewidth=2, c='k', label='Bird (2003)')
-                    model_handles.extend(line)
-                    model_labels.append('Bird (2003)')
-                bird_plotted_ccdf = True
-
-            if not bird_plotted_pdf:
-                mask_bird_pdf = ~np.isnan(pdfBird) & (pdfBird > 0)
-                if np.any(mask_bird_pdf):
-                    ax1_pdf.plot(bins_Bird_mid[mask_bird_pdf], pdfBird[mask_bird_pdf], linestyle='--', linewidth=2, c='k')
-                bird_plotted_pdf = True
-
-            line_ccdf = ax1.plot(bins[mask_cumul], cumul[mask_cumul], linestyle='-', linewidth=1.5, color=color, label=model_name)
-            ax1_pdf.plot(midpoints[mask_pdf], pdf_log[mask_pdf], linestyle='--', linewidth=1.5, color=color)
-            model_handles.extend(line_ccdf)
-            model_labels.extend([model_name])
-
-        if not allframes:
-            plotted_models = {called_models[idx] for idx in group_valid_indices}
-            for model_name in models:
-                if model_name not in plotted_models:
-                    model_handles.append(Line2D([], [], color=model_color(model_name),
-                                                 linestyle='-', linewidth=1.5, label=model_name))
-                    model_labels.append(model_name)
-
-        style_handles = [
-            Line2D([0], [0], color='k', linestyle='-', linewidth=2, label='CCDF'),
-            Line2D([0], [0], color='k', linestyle='--', linewidth=2, label='PDF'),
-        ]
-        handles_by_label = dict(zip(model_labels, model_handles))
-        ordered_model_labels = [label for label in ['Bird (2003)'] if label in handles_by_label]
-        ordered_model_labels.extend(model_name for model_name in legend_models if model_name in handles_by_label)
-        ordered_model_handles = [handles_by_label[label] for label in ordered_model_labels]
-        ax1.legend(ordered_model_handles + style_handles,
-                   [model_label(label) for label in ordered_model_labels] + ['CCDF', 'PDF'], loc='best', fontsize=font_size-6,
-               framealpha=1, facecolor='white')
-
-        outpath = os.path.join(combined_output_dir, group_name + '_' + '-'.join(models) + '_CCDF+PDF.png')
-        fig1.savefig(outpath, dpi=300, transparent=True, bbox_inches='tight')
-        print(f"Saved combined CCDF+PDF figure to {outpath}")
-        continue
-
     # === Probability density plot (PDF) ===
     if plot_theoCurve:
         data = np.load('./PDF-simu.npy')
@@ -648,7 +568,7 @@ for group_name, group_indices in group_defs:
             else:
                 ax1.plot(midpoints[mask_pdf], pdf[mask_pdf], linestyle='-', linewidth=1.5, color=color)
         else:
-            model_color = model_color(model_name)
+            model_color = get_model_color(model_name)
             if plot_step:
                 ax1.step(midpoints[mask_pdf], pdf[mask_pdf], linestyle='-', linewidth=1.5,
                          color=model_color, label=model_name)
@@ -665,7 +585,7 @@ for group_name, group_indices in group_defs:
         for model_name in models:
             if model_name not in plotted_models:
                 handles_by_label[model_name] = Line2D(
-                    [], [], color=model_color(model_name),
+                    [], [], color=get_model_color(model_name),
                     linestyle='-', linewidth=1.5, label=model_name)
         ordered_labels = [label for label in ('Bird (2003)', 'Theoretical curve (Janin, submitted)')
                           if label in handles_by_label]
@@ -726,7 +646,7 @@ for group_name, group_indices in group_defs:
             else:
                 ax2.plot(bins[mask_cumul], cumul[mask_cumul], linestyle='-', linewidth=1.5, color=color)
         else:
-            model_color = model_color(model_name)
+            model_color = get_model_color(model_name)
             if plot_step:
                 ax2.step(bins[mask_cumul], cumul[mask_cumul], linestyle='-', linewidth=1.5,
                          color=model_color, label=model_name)
@@ -771,13 +691,13 @@ for group_name, group_indices in group_defs:
         for model_name in models:
             if model_name not in plotted_models:
                 handles_by_label[model_name] = Line2D(
-                    [], [], color=model_color(model_name),
+                    [], [], color=get_model_color(model_name),
                     linestyle='-', linewidth=1.5, label=model_name)
         ordered_labels = [label for label in ['Bird (2003)'] if label in handles_by_label]
         ordered_labels.extend(model_name for model_name in legend_models if model_name in handles_by_label)
         ordered_labels.extend(label for label in labels if label not in ordered_labels)
         # ax2.legend([handles_by_label[label] for label in ordered_labels],
-        #            [model_label(label) for label in ordered_labels], loc='best', fontsize=font_size-6,
+        #            [model_label(label) for label in ordered_labels], loc='upper right', fontsize=font_size-6,
         #            framealpha=1, facecolor='white')
     if allframes:
         sm = plt.cm.ScalarMappable(cmap=imola_cmap, norm=norm_idx)
@@ -874,7 +794,7 @@ if allframes:
             model_total_plate_count = [model_total_plate_count[i] for i in keep]
 
         if len(model_x_for_plot) > 0:
-            model_color = model_color(model_name)
+            model_color = get_model_color(model_name)
             ax3.plot(model_x_for_plot, model_total_plate_count,
                      linestyle='-', marker='o', linewidth=1.5, markersize=4,
                      color=model_color, label=model_name)
@@ -887,7 +807,7 @@ if allframes:
         for model_name in models:
             if model_name not in handles_by_label:
                 handles_by_label[model_name] = Line2D(
-                    [], [], color=model_color(model_name),
+                    [], [], color=get_model_color(model_name),
                     linestyle='-', linewidth=1.5, marker='o', markersize=4, label=model_name)
         ordered_labels = [model_name for model_name in legend_models if model_name in handles_by_label]
         ax3.legend([handles_by_label[label] for label in ordered_labels],
