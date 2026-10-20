@@ -13,15 +13,13 @@ import matplotlib.pyplot as plt
 import cartopy.crs as ccrs
 import numpy as np
 import os
-from paraview.simple import *
-from vtkmodules.util.numpy_support import vtk_to_numpy
 from scipy.io import savemat
-from scipy.interpolate import griddata
 from matplotlib.colors import SymLogNorm
 # from plateSizeDistr import prepare_frame_distributions
 
 # MAPT3 importation
 from MAPT3.tessellation import PlateGather
+from boundaryFields import load_boundary_fields
 
 # ==================================================
 
@@ -72,28 +70,8 @@ for i, (model_name, frame) in enumerate(called_pairs):
     pg = PlateGather()
     pg.load_from_h5(path+file)
 
-    # Fetch the VTK dataset from the stagpyviz pipeline
-    divvor_file = f'{drive}/Earth/Models/{model_name}/+op/earthDmods_div_vor_{frame:05d}.vtu'
-
-    input_data = XMLUnstructuredGridReader(FileName=[divvor_file])
-    pointArray = ['div_v','vor_v']
-    input_data.PointArrayStatus = pointArray
-    input_data.UpdatePipeline()
-    vtk_data = servermanager.Fetch(input_data)
-    coords = vtk_to_numpy(vtk_data.GetPoints().GetData())
-    div_v = vtk_to_numpy(vtk_data.GetPointData().GetArray('div_v'))
-    vor_v = vtk_to_numpy(vtk_data.GetPointData().GetArray('vor_v'))
-    # pg.T = vtk_to_numpy(vtk_data.GetPointData().GetArray('temperature'))
-
-    # Calculate divergence & vorticity on the plate boundary points (interpolate in Cartesian coordinates)
-    pg.hdivb = griddata(coords, div_v, (pg.xb,pg.yb,pg.zb), method='nearest')
-    pg.hvorb  = griddata(coords, vor_v, (pg.xb,pg.yb,pg.zb), method='nearest')
-    # pg.Tb  = griddata(coords, pg.T, (pg.xb,pg.yb,pg.zb), method='nearest')
-
-    # Load radial velocities at the boundaries
-    if len(pg.vrb) == len(pg.lonb) and np.count_nonzero(pg.vrb) == 0:
-        points = np.column_stack((pg.lon, pg.lat))
-        pg.vrb = griddata(points, pg.vr, (pg.lonb, pg.latb), method='nearest')
+    # Divergence, vorticity and radial velocity on the plate boundaries
+    load_boundary_fields(pg, model_name, frame, drive)
 
     if len(pg.vrb) > 0:
         # Plotting the divergence and vorticity on the plate boundaries

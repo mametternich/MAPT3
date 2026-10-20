@@ -30,7 +30,7 @@ Project.set('../myparameters.py')
 pthreshold = Project.pmin # here, all the values used for the tessellation
 
 # Tessellation that will be optimized   
-models = ['fDys30-T0init1600']
+models = ['fDys20-sc', 'fDys30-sc', 'fDys40-sc', 'fDys50-sc']
 # models = ['fDys20-ysg-sc', 'fDys20_eta20-ysg-sc']
 # models = ['Dys30-sc','Dys30_eta20-sc','Dys40_eta20-sc','Dys50-sc','Dys50_eta20-sc']
 # models = ['fDys20_eta20-sc','fDys30_eta20-sc','fDys50_eta20-sc']
@@ -39,8 +39,8 @@ models = ['fDys30-T0init1600']
 # or False to use the manually specified frames list below
 allframes = True
 
-frames = [920, 940, 960, 980, 1000, 1020, 1040, 1053]
-# frames = [1032,1066]
+# frames = [920, 940, 960, 980, 1000, 1020, 1040, 1053]
+frames = [1045]
 
 plotOneModel = True
 if not allframes and len(models)<len(frames): plotOneModel = True  # plots multiple time steps for 1 model only

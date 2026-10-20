@@ -27,7 +27,6 @@ from .kinematics import cartfipole
 from .geotransform import xyz2latlon, latlon2xyz, latlon2UTM, sweeplat2north, sweeplat2south
 from .errors import OptimizationError, OptimizationSettingsError, SizeError
 from .rigidity import dracoParcellationFragmenter
-from .rigidity import rigid as rigid_rigidity  # Use alias to avoid conflict - MARLA
 from .compute import clustering
 from .project import Project
 from .io import surface2VTK
@@ -618,7 +617,6 @@ def optimize(path2h5file, pthreshold, ofile, output_path='./', small_plate = Pro
     persistence = np.zeros(len(lon),dtype=np.float64)-1 # highest persistence to have a rigid plate 
     rigidity    = np.zeros(len(lon),dtype=bool)         # True if rigid
     realrigidity= np.zeros(len(lon),dtype=bool)         # True if rigid without overlap regions # MARLA
-    rigidrigidity= np.zeros(len(lon),dtype=bool)        # True if rigid as per rigidity.rigid (external) # MARLA
     nPlateID    = np.zeros(len(lon),dtype=np.int32)     # New plate ID
     missedPlates= np.zeros(len(lon),dtype=np.int32)     # Map of the points that are missed by the optimization due to overlapping issues
     trackedFF   = np.zeros(len(lon),dtype=bool)         # Map of points affected by an overlapping and affected by a forced flexible
@@ -678,7 +676,6 @@ def optimize(path2h5file, pthreshold, ofile, output_path='./', small_plate = Pro
             if rotPoleCompute['p'+str(my_loc_pmin)][str(pID)] == 0:     # rot pole inversion undone yet
                 ref.get_rotation(pID,plot=False,r=r)
                 local_rigidity = rigid(ref,Project.fragment_size,verbose=verbose_rigidity,plot=plot_rigidity)
-                local_rigidrigidity = rigid_rigidity(ref,pID,ref.wx1,ref.wy1,ref.wz1,ref.P11,ref.P12,plot=plot_rigidity) # MARLA
                 if local_rigidity:
                     rotPoleCompute['p'+str(my_loc_pmin)][str(pID)] = 2
                 else:
@@ -698,7 +695,6 @@ def optimize(path2h5file, pthreshold, ofile, output_path='./', small_plate = Pro
                     persistence[ids] = pmin_ref
                     rigidity[ids]    = True
                     realrigidity[ids]= True # MARLA
-                    rigidrigidity[ids]= local_rigidrigidity # MARLA
                     nPlateID[ids]    = n
                     # --- Restart the persistence search from the top
                     restart_at_pmin  = None
@@ -724,7 +720,6 @@ def optimize(path2h5file, pthreshold, ofile, output_path='./', small_plate = Pro
                         persistence[noids] = 999999   # easily tracked in persistence
                         rigidity[noids]    = False
                         realrigidity[noids]= True # MARLA
-                        rigidrigidity[noids] = local_rigidrigidity # MARLA
                         nPlateID[noids]    = n
                         # --- Restart the persistence search from the top
                         restart_at_pmin  = None
@@ -788,7 +783,6 @@ def optimize(path2h5file, pthreshold, ofile, output_path='./', small_plate = Pro
                                 if rotPoleCompute['p'+str(my_loc_pmin)][str(pIDloc)] == 0:     # rot pole inversion undone yet
                                     pg.get_rotation(pIDloc,plot=False,r=r)
                                     local_rigidity_loc = rigid(pg,Project.fragment_size,verbose=verbose_rigidity,plot=plot_rigidity)
-                                    local_rigidrigidity_loc = rigid_rigidity(ref,pID,ref.wx1,ref.wy1,ref.wz1,ref.P11,ref.P12,plot=plot_rigidity) # MARLA
                                     if local_rigidity_loc:
                                         rotPoleCompute['p'+str(my_loc_pmin)][str(pIDloc)] = 2
                                     else:
@@ -816,7 +810,6 @@ def optimize(path2h5file, pthreshold, ofile, output_path='./', small_plate = Pro
                                         persistence[ids] = pmin
                                         rigidity[ids]    = True
                                         realrigidity[ids]= True # MARLA
-                                        rigidrigidity[ids] = local_rigidrigidity_loc # MARLA
                                         nPlateID[ids]    = n
                                         # --- Restart the persistence search from the top
                                         restart_at_pmin  = None
@@ -840,7 +833,6 @@ def optimize(path2h5file, pthreshold, ofile, output_path='./', small_plate = Pro
                                             persistence[noids] = 999999   # easily tracked in persistence
                                             rigidity[noids]    = False
                                             realrigidity[noids]= True # MARLA
-                                            rigidrigidity[noids] = local_rigidrigidity_loc # MARLA
                                             nPlateID[noids]    = n
                                             # --- Restart the persistence search from the top
                                             restart_at_pmin  = None
@@ -868,7 +860,6 @@ def optimize(path2h5file, pthreshold, ofile, output_path='./', small_plate = Pro
                                     persistence[ids] = pmin
                                     rigidity[ids]    = False
                                     realrigidity[ids]= False # MARLA
-                                    rigidrigidity[ids] = False # MARLA
                                     nPlateID[ids]    = n
                                     # --- Restart the persistence search from the top
                                     restart_at_pmin  = None
@@ -882,7 +873,6 @@ def optimize(path2h5file, pthreshold, ofile, output_path='./', small_plate = Pro
                                     persistence[noids]  = 999999    # easily tracked in persistence
                                     rigidity[noids]     = False
                                     realrigidity[noids] = False # MARLA
-                                    rigidrigidity[noids] = False # MARLA
                                     nPlateID[noids]     = n
                                     # --- Restart the persistence search from the top
                                     restart_at_pmin  = None
@@ -898,7 +888,6 @@ def optimize(path2h5file, pthreshold, ofile, output_path='./', small_plate = Pro
                             persistence[ids] = pmin
                             rigidity[ids]    = False
                             realrigidity[ids]= False # MARLA
-                            rigidrigidity[ids] = False # MARLA
                             nPlateID[ids]    = n
                             # --- as it failed because the ref point does not exist at this persistence, restart at the same persistence but with the next point
                             restart_at_pmin  = pmin_ref_ID_loc # ID on the list pthreshold
@@ -921,7 +910,6 @@ def optimize(path2h5file, pthreshold, ofile, output_path='./', small_plate = Pro
                         if rotPoleCompute['p'+str(my_loc_pmin)][str(pIDloc)] == 0:     # rot pole inversion undone yet
                             pg.get_rotation(pIDloc,plot=False,r=r)
                             local_rigidity_loc = rigid(pg,Project.fragment_size,verbose=verbose_rigidity,plot=plot_rigidity)
-                            local_rigidrigidity_loc = rigid_rigidity(ref,pID,ref.wx1,ref.wy1,ref.wz1,ref.P11,ref.P12,plot=plot_rigidity) # MARLA
                             if local_rigidity_loc:
                                 rotPoleCompute['p'+str(my_loc_pmin)][str(pIDloc)] = 2
                             else:
@@ -946,7 +934,6 @@ def optimize(path2h5file, pthreshold, ofile, output_path='./', small_plate = Pro
                             persistence[ids] = pmin
                             rigidity[ids]    = False
                             realrigidity[ids]= False # MARLA
-                            rigidrigidity[ids] = False # MARLA
                             nPlateID[ids]    = n
                             # --- Restart the persistence search from the top
                             restart_at_pmin  = None
@@ -960,7 +947,6 @@ def optimize(path2h5file, pthreshold, ofile, output_path='./', small_plate = Pro
                             persistence[noids] = 999999   # easily tracked in persistence
                             rigidity[noids]    = False
                             realrigidity[noids]= False # MARLA
-                            rigidrigidity[noids] = False # MARLA
                             nPlateID[noids]    = n
                             # --- Restart the persistence search from the top
                             restart_at_pmin  = None
@@ -983,7 +969,6 @@ def optimize(path2h5file, pthreshold, ofile, output_path='./', small_plate = Pro
                 persistence[ids] = pmin_ref
                 rigidity[ids]    = False
                 realrigidity[ids]= False # MARLA
-                rigidrigidity[ids] = False # MARLA
                 nPlateID[ids]    = n
                 # --- Restart the persistence search from the top
                 restart_at_pmin  = None
@@ -997,7 +982,6 @@ def optimize(path2h5file, pthreshold, ofile, output_path='./', small_plate = Pro
                 persistence[noids] = 999999   # easily tracked in persistence
                 rigidity[noids]    = False
                 realrigidity[noids]= False # MARLA
-                rigidrigidity[noids] = False # MARLA
                 nPlateID[noids]    = n
                 # --- Restart the persistence search from the top
                 restart_at_pmin  = None
@@ -1048,7 +1032,6 @@ def optimize(path2h5file, pthreshold, ofile, output_path='./', small_plate = Pro
     dset = fid.create_dataset('persistence',  data = persistence)
     dset = fid.create_dataset('rigidity',     data = rigidity)
     dset = fid.create_dataset('realrigidity', data = realrigidity) # MARLA
-    dset = fid.create_dataset('rigidrigidity', data = rigidrigidity) # MARLA: external rigidity.rigid result
     dset = fid.create_dataset('missedPlates', data = missedPlates)
     dset = fid.create_dataset('trackedFF',    data = trackedFF)
     dset = fid.create_dataset('missedPlates_pmin', data = missedPlates_pmin)
@@ -1162,7 +1145,6 @@ def optimize_from_param(path2param, path2h5file, ofile, output_path='./', \
     persistence       = np.array(fid['persistence'])
     rigidity          = np.array(fid['rigidity'])
     realrigidity      = np.array(fid['realrigidity']) # MARLA
-    rigidrigidity     = np.array(fid['rigidrigidity']) # MARLA
     missedPlates      = np.array(fid['missedPlates'])
     missedPlates_pmin = np.array(fid['missedPlates_pmin'])
     fid.close()
@@ -1746,7 +1728,6 @@ def optimize_from_param(path2param, path2h5file, ofile, output_path='./', \
     print('-------')
     print('Surface of non-rigid area (rigidity): '+str(int(10000*(rigidity.shape[0]-np.count_nonzero(rigidity))/rigidity.shape[0])/100)+'%') 
     print('Surface of non-rigid area (realrigidity): '+str(int(10000*(realrigidity.shape[0]-np.count_nonzero(realrigidity))/realrigidity.shape[0])/100)+'%') # MARLA
-    print('Surface of non-rigid area (rigidrigidity): '+str(int(10000*(rigidrigidity.shape[0]-np.count_nonzero(rigidrigidity))/rigidrigidity.shape[0])/100)+'%') # MARLA
     print('  -> Add non-rigid areas')
     mnr = rigidity == False
     

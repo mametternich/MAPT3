@@ -6,7 +6,9 @@
 """
 
 # External dependencies:
+import os
 import h5py
+import random
 import numpy as np
 import matplotlib.pyplot as plt
 import cartopy.crs as ccrs
@@ -137,40 +139,89 @@ def rigid(pgi,pID,wx,wy,wz,P1,P2,P1c=Project.P1c,P2c=Project.P2c,fragment_size=P
 
 
 
-def plates_rigidity(pg,path2param,flag='realrigidity'):
+def plates_rigidity(pg,path2cache=None,path2h5=None,verbose=False):
     """
-    Returns the rigidity of every plate of a PlateGather as decided during the
-    optimization (MAPT3.optimize.optimize), read from the _optimized_param.h5
-    file, so that no rigidity test has to be recomputed (MARLA).
-    The flags are stored per point and matched on pointID, so this stays valid
-    if plates are renumbered or filtered after loading.
+    Returns the rigidity of every plate of a PlateGather according to
+    rigidity.rigid, tested on the final plates (MARLA). The rotation of each
+    plate is inverted first (resampling as in MAPT3.optimize.resampling_param).
+    The random resampling (rotation) and fragmentation (rigid) are seeded
+    with Project.rseed, so results are reproducible.
+    If path2cache is given, the result is saved there per point (matched on
+    pointID, so it stays valid if plates are renumbered or filtered after
+    loading) and read back on the next call instead of being recomputed.
+    If path2h5 is given, the cache is recomputed when it is older than that
+    file (e.g. after a new optimization).
 
     Args:
         pg (MAPT3.tessellation.PlateGather): plates, e.g. loaded from an _optimized.h5 file
-        path2param (str): path to the corresponding _optimized_param.h5 file
-        flag (str, optional): per-point field of the param file to use:
-                    'realrigidity': True if the point belongs to a polygon that passed
-                                    the rigidity test (even if it was then cut by overlaps)
-                    'rigidity':     same, but False for the parts of rigid polygons
-                                    saved in flexible mode because of overlaps
-                    Defaults: flag = 'realrigidity'
+        path2cache (str, optional): path to the .h5 cache file. Defaults: None (no cache)
+        path2h5 (str, optional): path to the file pg was loaded from (e.g. _optimized.h5),
+                    to detect an outdated cache. Defaults: None (the cache is always used)
+        verbose (bool, optional): print the result for each plate. Defaults: verbose = False
 
     Returns:
         plate_rigidity (dict): {plateID: True if rigid, False otherwise}
     """
-    fid = h5py.File(path2param,'r')
-    pointID = np.array(fid['pointID'])
-    rigidity = np.array(fid[flag]).astype(bool)
-    fid.close()
-    sorter = np.argsort(pointID)
-    loc = sorter[np.minimum(np.searchsorted(pointID,pg.pointID,sorter=sorter),len(sorter)-1)]
-    found = pointID[loc] == pg.pointID
+    cache_ok = path2cache is not None and os.path.exists(path2cache)
+    if cache_ok and path2h5 is not None and os.path.getmtime(path2cache) < os.path.getmtime(path2h5):
+        print(f'Rigidity cache older than {path2h5}: recomputing')
+        cache_ok = False
+    if cache_ok:
+        fid = h5py.File(path2cache,'r')
+        pointID = np.array(fid['pointID'])
+        rigidity = np.array(fid['rigidity']).astype(bool)
+        fid.close()
+        sorter = np.argsort(pointID)
+        loc = sorter[np.minimum(np.searchsorted(pointID,pg.pointID,sorter=sorter),len(sorter)-1)]
+        found = pointID[loc] == pg.pointID
+        plate_rigidity = {}
+        for pID in np.unique(pg.plateID):
+            mask = (pg.plateID == pID) * found
+            # majority vote: points of a plate share the same flag (a few may be missing)
+            plate_rigidity[pID] = bool(np.count_nonzero(mask) > 0 and np.mean(rigidity[loc[mask]]) >= 0.5)
+        return plate_rigidity
+
+    from .optimize import resampling_param  # here to avoid a circular import
+    np.random.seed(Project.rseed)  # fragmentation in rigid()
+    random.seed(Project.rseed)     # resampling in get_rotation()
     plate_rigidity = {}
+    rigidity = np.zeros(len(pg.plateID),dtype=bool)
     for pID in np.unique(pg.plateID):
-        mask = (pg.plateID == pID) * found
-        # majority vote: points of a final plate share the same flag (a few may be missing)
-        plate_rigidity[pID] = bool(np.count_nonzero(mask) > 0 and np.mean(rigidity[loc[mask]]) >= 0.5)
+        mask = pg.plateID == pID
+        wx,wy,wz = pg.get_rotation(pID,r=resampling_param(np.count_nonzero(mask)),plot=False)
+        plate_rigidity[pID] = bool(rigid(pg,pID,wx,wy,wz,pg.P11,pg.P12))
+        rigidity[mask] = plate_rigidity[pID]
+        if verbose:
+            print(f'  Plate {pID}: {"Rigid" if plate_rigidity[pID] else "Non-rigid"}')
+    if path2cache is not None:
+        fid = h5py.File(path2cache,'w')
+        fid.create_dataset('pointID', data = pg.pointID)
+        fid.create_dataset('rigidity', data = rigidity)
+        fid.close()
     return plate_rigidity
+
+
+def rigid_plates_mask(pg,plate_rigidity,size_cutoff=None):
+    """
+    Returns which plates are kept as rigid plates: rigid according to
+    plates_rigidity() and, optionally, at least size_cutoff km^2 large (MARLA).
+    The other plates are counted as non-rigid surface.
+
+    Args:
+        pg (MAPT3.tessellation.PlateGather): plates, with pg.surfdim computed
+                    (pg.compute_dim_perimeter_area())
+        plate_rigidity (dict): {plateID: True if rigid}, from plates_rigidity()
+        size_cutoff (float, optional): minimum plate area [km^2]. Defaults: None (no size filtering)
+
+    Returns:
+        keep (np.ndarray): bool, size len(pg.surfdim), aligned with np.unique(pg.plateID)
+    """
+    uPID = np.unique(pg.plateID)
+    keep = np.zeros(len(pg.surfdim),dtype=bool)
+    keep[:len(uPID)] = [plate_rigidity[pID] for pID in uPID]
+    if size_cutoff is not None:
+        keep *= pg.surfdim >= size_cutoff
+    return keep
 
 
 

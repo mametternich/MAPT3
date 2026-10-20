@@ -22,7 +22,7 @@ import glob
 from MAPT3.generics import intstringer
 from MAPT3.tessellation import PlateGather
 # import MAPT3.tessellation
-from MAPT3.rigidity import plates_rigidity
+from MAPT3.rigidity import plates_rigidity, rigid_plates_mask
 from MAPT3.project import Project
 from frameToTime import get_frame_times  # frame -> model time, read from StagYY output on the hard drives
 
@@ -176,23 +176,13 @@ def prepare_frame_distributions(path, model_name, frame, path_to_sizedistrData=N
     non_rigid_area = 0.0
     total_area = float(np.sum(pg.surfdim))  # before filtering out surface area! for ratios later
     if filtering:
-        # Loop through each plate, test rigidity and plate area
-        unique_plateIDs = np.unique(pg.plateID)
-        rigid_plate_mask = np.zeros(pg.nop, dtype=bool)
+        # Keep rigid plates (rigidity.rigid, cached next to the optimized file) above the size cutoff;
+        # everything else counts as non-rigid surface
         myfile = f'{model_name}_{frame:05d}'
-        plate_rigidity = plates_rigidity(pg, f'{path}{myfile}_optimized_param.h5')  # as decided during the optimization
-        for pID in unique_plateIDs:
-            plate_area = float(pg.surfdim[pID])
-
-            is_rigid = plate_rigidity[pID]
-            rigid_plate_mask[pID] = is_rigid
-
-            if not is_rigid:
-                non_rigid_area += plate_area
-
-            if size_cutoff is not None and plate_area < size_cutoff:
-                rigid_plate_mask[pID] = False
-                non_rigid_area += plate_area
+        plate_rigidity = plates_rigidity(pg, f'{path}{myfile}_optimized_rigidity.h5',
+                                         path2h5=f'{path}{myfile}_optimized.h5')
+        rigid_plate_mask = rigid_plates_mask(pg, plate_rigidity, size_cutoff)
+        non_rigid_area = float(np.sum(pg.surfdim[~rigid_plate_mask]))
 
         valid_plate_ids = np.where(rigid_plate_mask)[0]
         if valid_plate_ids.size == 0:
@@ -276,29 +266,29 @@ def calc_1d_wasserstein(x_ref, ccdf_ref, x_target, ccdf_target):
 models = []
 # models.append('fDys30-T0init1600')
 
-# models.append('fDys20-sc') # 38% non-rigid
+models.append('fDys20-sc') # 38% non-rigid
 models.append('Dys20-sc')   # 9.3% non-rigid
 # models.append('Dys20-pan')
-# models.append('fDys30-sc') # 30% non-rigid
+models.append('fDys30-sc') # 30% non-rigid
 models.append('Dys30-sc')   # 6.5% non-rigid
 # models.append('Dys30-pan')
-# models.append('fDys40-sc') # 1% non-rigid
+models.append('fDys40-sc') # 1% non-rigid
 models.append('Dys40-sc')   #5.0% non-rigid
 # models.append('Dys40-pan')
-# models.append('fDys50-sc') # 0% non-rigid (stagnant lid)
+models.append('fDys50-sc') # 0% non-rigid (stagnant lid)
 models.append('Dys50-sc')   #4.6% non-rigid
 # models.append('Dys50-pan')
 # models.append('fDys20_eta20-sc') # 33% non-rigid 
-models.append('Dys20_eta20-sc')     #8.8% non-rigid
+# models.append('Dys20_eta20-sc')     #8.8% non-rigid
 # models.append('Dys20_eta20-pan')
 # models.append('fDys30_eta20-sc') # 37% non-rigid
-models.append('Dys30_eta20-sc')     #4.6% non-rigid
+# models.append('Dys30_eta20-sc')     #4.6% non-rigid
 # models.append('Dys30_eta20-pan')
 # models.append('fDys40_eta20-sc')
-models.append('Dys40_eta20-sc')     #3.0% non-rigid
+# models.append('Dys40_eta20-sc')     #3.0% non-rigid
 # models.append('Dys40_eta20-pan')
 # models.append('fDys50_eta20-sc')
-models.append('Dys50_eta20-sc')     #6.0% non-rigid
+# models.append('Dys50_eta20-sc')     #6.0% non-rigid
 # models.append('Dys50_eta20-pan')
 
 # models.append('fDys20-ysg-sc')
@@ -312,19 +302,18 @@ models.append('Dys50_eta20-sc')     #6.0% non-rigid
 
 # models.append('fDys30_eta20-sc')
 
-allframes = True # True = automatically detect all available frames, False to use the manually specified frames list below
-WSD_to_imposed_models = False # requires inputting alternating self-consistent and imposed models in the 'models' list above
+allframes = False # True = automatically detect all available frames, False to use the manually specified frames list below
+last_frame = True # True = use the highest available frame of each model instead of the frames list below (only if allframes = False)
+WSD_to_imposed_models = False # pairs each plate-driven model (e.g. Dys30-sc) with its free counterpart (fDys30-sc) by name; order in 'models' does not matter
+WSD_to_Bird2003 = False # requires Bird 2003 reference distribution in the 'path_to_sizedistrData' variable below
 filtering = True       # filter out non-rigid plates
 size_cutoff = 48400    # km^2: minimum plate size to consider (220x220km, as per Janin et al. 2025)
 plot_CCDF_PDF_together = False
 plot_theoCurve = True  # include theoretical curve of Alexandre Janin
 plotSpread = False # only if allframes = True
 plot_step = True  # use step plots for CCDF/PDF instead of line plots
-plot_vs_time = True  # total plate count vs model time [Myr] (from StagYY output on the hard drives) instead of vs frame
-frames = [1057,1045,1017,1032,1046,1052,1016,1021] #for eta21-eta20-sc mods
-# frames = [1071,1045,1034,1032,1096,1053,1020,1021] #for ysg-sc mods (eta21/eta20)
-# frames = [1032, 1045, 1045, 1052]
-# frames = [1057,1054,1045,1045,1017,1012,1032,1032] #for eta21 free/plate-driven
+plot_vs_time = False  # total plate count vs model time [Myr] (from StagYY output on the hard drives) instead of vs frame
+frames = [1057,1054,1045,1045,1017,1012,1032,1032] #for eta21 free/plate-driven
 
 # Plotting-related
 font_size = 16
@@ -345,24 +334,22 @@ if plot_CCDF_PDF_together:
     combined_output_dir = '/Users/marlametternich/Documents/Earth/Figures/PlateSizeDistr/CCDF+PDF/'
 os.makedirs(output_dir, exist_ok=True)
 
-# Color palette (converted from the provided Matlab-style matrix)
+# Fallback palette for models that don't match the free/plate-driven + yield-stress naming
 cmap = [
     (0.1216, 0.4667, 0.7059),  # blue 1
-    # (0.6824, 0.7804, 0.9098),  # light blue 2
+    (0.6824, 0.7804, 0.9098),  # light blue 2
     (1.0000, 0.4980, 0.0549),  # orange 3
-    # (1.0000, 0.7333, 0.4706),  # light orange 4
+    (1.0000, 0.7333, 0.4706),  # light orange 4
     (0.1725, 0.6275, 0.1725),  # green 5
-    # (0.5961, 0.8745, 0.5412),  # light green 6
+    (0.5961, 0.8745, 0.5412),  # light green 6
     (0.8392, 0.1529, 0.1569),  # red 7
-    # (1.0000, 0.5961, 0.5882),  # light red 8
+    (1.0000, 0.5961, 0.5882),  # light red 8
     (0.5804, 0.4039, 0.7412),  # purple 9
-    # (0.7725, 0.6902, 0.8353),  # light purple 10
+    (0.7725, 0.6902, 0.8353),  # light purple 10
     (0.5490, 0.3373, 0.2941),  # brown 11
-    # (0.7686, 0.6118, 0.5804),  # light brown 12
+    (0.7686, 0.6118, 0.5804),  # light brown 12
     (0.8902, 0.4667, 0.7608),  # pink 13
-    # (0.9686, 0.7137, 0.8235),  # light pink 14
-    # (0.4980, 0.4980, 0.4980),  # gray 15
-    # (0.7804, 0.7804, 0.7804),  # light gray 16
+    (0.9686, 0.7137, 0.8235),  # light pink 14
     (0.7373, 0.7412, 0.1333),  # yellow 17
     (0.8588, 0.8588, 0.5529),  # light yellow 18
     (0.0902, 0.7451, 0.8118),  # cyan 19
@@ -370,20 +357,74 @@ cmap = [
 ]
 imola_cmap = imola_map.reversed()
 
+# Colors keyed by (free, yield stress in MPa), so colors and legend order do not depend on the order of 'models'
+model_cmap = {
+    (True, 20):  (0.6196, 0.7922, 0.8824),  # free, YS 20 (light blue)
+    (True, 30):  (0.2947, 0.5926, 0.7756),  # free, YS 30
+    (True, 40):  (0.0000, 0.3858, 0.6459),  # free, YS 40
+    (True, 50):  (0.0314, 0.1882, 0.4196),  # free, YS 50 (dark navy)
+    (False, 20): (0.9882, 0.5725, 0.4471),  # plate-driven, YS 20 (light red)
+    (False, 30): (0.9143, 0.2759, 0.1910),  # plate-driven, YS 30
+    (False, 40): (0.7133, 0.0000, 0.0553),  # plate-driven, YS 40
+    (False, 50): (0.4039, 0.0000, 0.0510),  # plate-driven, YS 50 (dark maroon)
+}
+
+def model_key(model_name):
+    """(is_free, yield_stress) parsed from e.g. 'fDys30-sc' -> (True, 30); yield_stress is None if not found."""
+    match = re.search(r'ys(\d+)', model_name)
+    return model_name.startswith('f'), (int(match.group(1)) if match else None)
+
+def model_color(model_name):
+    key = model_key(model_name)
+    if key in model_cmap:
+        return model_cmap[key]
+    return cmap[models.index(model_name) % len(cmap)]
+
+def model_label(model_name):
+    is_free, ys = model_key(model_name)
+    if ys is None:
+        return model_name
+    return ('free' if is_free else 'plate-driven') + r', $\sigma_\mathrm{yield}$ = ' + f'{ys} MPa'
+
+# Legend order: all free models first, then plate-driven, each sorted by yield stress
+legend_models = sorted(models, key=lambda m: (not model_key(m)[0], model_key(m)[1] or 0))
+
 # === CHECKS & PREP ===
+if last_frame and allframes:
+    print('WARNING: last_frame only works when allframes is False. Ignoring last_frame.')
+elif last_frame:
+    frames = []
+    for model_name in models:
+        model_frames = [int(m.group(1)) for h5_file_path in glob.glob(os.path.join(path, f'{model_name}_*_optimized.h5'))
+                        if (m := re.search(rf'{re.escape(model_name)}_(\d+)_optimized\.h5', h5_file_path))]
+        if not model_frames:
+            raise ValueError(f'last_frame is True but no optimized frames were found for {model_name} in {path}.')
+        frames.append(max(model_frames))
+        print(f'Last frame for {model_name}: {frames[-1]}')
 if not allframes and len(models)<len(frames): allframes = True  # plots multiple time steps for 1 model only
 if not allframes: plotSpread = False
 if plot_CCDF_PDF_together and (allframes or plotSpread):
     raise ValueError('plot_CCDF_PDF_together can only be used when allframes is False and plotSpread is False.')
-if WSD_to_imposed_models and not allframes: print('WARNING: WSD_to_imposed_models is only meaningful when allframes is True. Ignoring it.')
+if not allframes and (WSD_to_imposed_models or WSD_to_Bird2003):
+    print('WARNING: WSD is only computed when allframes is True. Setting WSD_to_imposed_models and WSD_to_Bird2003 to False.')
+if not allframes:
+    WSD_to_imposed_models = False
+    WSD_to_Bird2003 = False
+if WSD_to_imposed_models and WSD_to_Bird2003:
+    raise ValueError('WSD_to_imposed_models and WSD_to_Bird2003 cannot both be True.')
 if WSD_to_imposed_models:
     imposed_models = [m for m in models if not m.startswith('f')]
     if len(imposed_models) == 0:
         raise ValueError(
             'WSD_to_imposed_models is True but no imposed models were found. ')
-    if len(models) % 2 != 0:
-        raise ValueError(
-            'WSD_to_imposed_models is True but there are not as many self-consistent as imposed models. ')
+    # Pair each imposed (plate-driven) model with its free counterpart by name, e.g. 'Dys30-sc' <-> 'fDys30-sc'
+    free_partner = {}
+    for m in imposed_models:
+        candidates = ['f' + m, 'f' + m.replace('-pan', '-sc')]
+        match = next((c for c in candidates if c in models), None)
+        if match is None:
+            raise ValueError(f'WSD_to_imposed_models is True but no free counterpart of {m} is in models.')
+        free_partner[m] = match
 
 # Auto-detect frames if requested
 frames_by_model = {}
@@ -431,7 +472,7 @@ else:
 # Precompute W per called pair, leaving NaN for rejected frames
 W_by_pair = np.full(n_called, np.nan, dtype=float)
 valid_indices = np.where(valid_mask)[0]
-stored_distribution_by_frame = {}
+pair_index = {(m, int(f)): i for i, (m, f) in enumerate(called_pairs)}
 for idx in valid_indices:
     model_name = called_models[idx]
     frame = int(called_frames[idx])
@@ -439,15 +480,15 @@ for idx in valid_indices:
 
     if WSD_to_imposed_models:
         if model_name.startswith('f'):
-            stored_distribution_by_frame[frame] = (bins, cumul, idx)
-            print(f'Storing self-consistent distribution for frame {frame} from model {model_name}')
+            continue  # handled when its imposed partner is visited
+
+        free_name = free_partner[model_name]
+        model_idx = pair_index.get((free_name, frame))
+        if model_idx is None or not valid_mask[model_idx]:
+            print(f'Skipping WSD for {model_name} frame {frame}: no valid {free_name} distribution for this frame.')
             continue
 
-        if frame not in stored_distribution_by_frame:  # Is this actually necessary?
-            print(f'Skipping WSD for {model_name} frame {frame}: no matching self-consistent distribution was stored.')
-            continue
-
-        model_bins, model_cumul, model_idx = stored_distribution_by_frame.pop(frame)
+        model_bins, model_cumul, _, _, _, _, _ = frame_data[(free_name, frame)]['log']
         x_model = np.log10(model_bins)
         x_imposed = np.log10(bins)
         # ccdf_model = model_cumul / model_cumul[0]   # OLD WAY
@@ -459,7 +500,7 @@ for idx in valid_indices:
         W_by_pair[model_idx] = W_value
         W_by_pair[idx] = np.nan
         print(f'Wasserstein distance for model {called_models[model_idx]} frame {frame} against imposed reference is {W_value:.3f}')
-    else:
+    elif WSD_to_Bird2003:
         x_model = np.log10(bins)
         x_Bird = np.log10(cumul_bins_Bird)
         W_value = calc_1d_wasserstein(x_ref=x_Bird, ccdf_ref=cumul_Bird, 
@@ -509,7 +550,7 @@ for group_name, group_indices in group_defs:
             midpoints = (bins[:-1] + bins[1:]) / 2
             bins_Bird_mid = (bins_Bird[:-1] + bins_Bird[1:]) / 2.0
 
-            color = cmap[models.index(model_name) % len(cmap)]
+            color = model_color(model_name)
 
             if not bird_plotted_ccdf:
                 mask_bird_cumul = ~np.isnan(cumul_Bird) & (cumul_Bird > 0)
@@ -534,7 +575,7 @@ for group_name, group_indices in group_defs:
             plotted_models = {called_models[idx] for idx in group_valid_indices}
             for model_name in models:
                 if model_name not in plotted_models:
-                    model_handles.append(Line2D([], [], color=cmap[models.index(model_name) % len(cmap)],
+                    model_handles.append(Line2D([], [], color=model_color(model_name),
                                                  linestyle='-', linewidth=1.5, label=model_name))
                     model_labels.append(model_name)
 
@@ -544,10 +585,10 @@ for group_name, group_indices in group_defs:
         ]
         handles_by_label = dict(zip(model_labels, model_handles))
         ordered_model_labels = [label for label in ['Bird (2003)'] if label in handles_by_label]
-        ordered_model_labels.extend(model_name for model_name in models if model_name in handles_by_label)
+        ordered_model_labels.extend(model_name for model_name in legend_models if model_name in handles_by_label)
         ordered_model_handles = [handles_by_label[label] for label in ordered_model_labels]
         ax1.legend(ordered_model_handles + style_handles,
-                   ordered_model_labels + ['CCDF', 'PDF'], loc='best', fontsize=font_size-6,
+                   [model_label(label) for label in ordered_model_labels] + ['CCDF', 'PDF'], loc='best', fontsize=font_size-6,
                framealpha=1, facecolor='white')
 
         outpath = os.path.join(combined_output_dir, group_name + '_' + '-'.join(models) + '_CCDF+PDF.png')
@@ -607,7 +648,7 @@ for group_name, group_indices in group_defs:
             else:
                 ax1.plot(midpoints[mask_pdf], pdf[mask_pdf], linestyle='-', linewidth=1.5, color=color)
         else:
-            model_color = cmap[models.index(model_name) % len(cmap)]
+            model_color = model_color(model_name)
             if plot_step:
                 ax1.step(midpoints[mask_pdf], pdf[mask_pdf], linestyle='-', linewidth=1.5,
                          color=model_color, label=model_name)
@@ -624,13 +665,13 @@ for group_name, group_indices in group_defs:
         for model_name in models:
             if model_name not in plotted_models:
                 handles_by_label[model_name] = Line2D(
-                    [], [], color=cmap[models.index(model_name) % len(cmap)],
+                    [], [], color=model_color(model_name),
                     linestyle='-', linewidth=1.5, label=model_name)
         ordered_labels = [label for label in ('Bird (2003)', 'Theoretical curve (Janin, submitted)')
                           if label in handles_by_label]
-        ordered_labels.extend(models)
+        ordered_labels.extend(legend_models)
         ax1.legend([handles_by_label[label] for label in ordered_labels],
-                   ordered_labels, loc='upper right', fontsize=font_size-6,
+                   [model_label(label) for label in ordered_labels], loc='upper right', fontsize=font_size-6,
                    framealpha=1, facecolor='white')
     else:
         ax1.legend(loc='upper right', fontsize=font_size-6, framealpha=1, facecolor='white')
@@ -685,7 +726,7 @@ for group_name, group_indices in group_defs:
             else:
                 ax2.plot(bins[mask_cumul], cumul[mask_cumul], linestyle='-', linewidth=1.5, color=color)
         else:
-            model_color = cmap[models.index(model_name) % len(cmap)]
+            model_color = model_color(model_name)
             if plot_step:
                 ax2.step(bins[mask_cumul], cumul[mask_cumul], linestyle='-', linewidth=1.5,
                          color=model_color, label=model_name)
@@ -730,13 +771,13 @@ for group_name, group_indices in group_defs:
         for model_name in models:
             if model_name not in plotted_models:
                 handles_by_label[model_name] = Line2D(
-                    [], [], color=cmap[models.index(model_name) % len(cmap)],
+                    [], [], color=model_color(model_name),
                     linestyle='-', linewidth=1.5, label=model_name)
         ordered_labels = [label for label in ['Bird (2003)'] if label in handles_by_label]
-        ordered_labels.extend(model_name for model_name in models if model_name in handles_by_label)
+        ordered_labels.extend(model_name for model_name in legend_models if model_name in handles_by_label)
         ordered_labels.extend(label for label in labels if label not in ordered_labels)
         # ax2.legend([handles_by_label[label] for label in ordered_labels],
-        #            ordered_labels, loc='best', fontsize=font_size-6,
+        #            [model_label(label) for label in ordered_labels], loc='best', fontsize=font_size-6,
         #            framealpha=1, facecolor='white')
     if allframes:
         sm = plt.cm.ScalarMappable(cmap=imola_cmap, norm=norm_idx)
@@ -759,12 +800,14 @@ for group_name, group_indices in group_defs:
 
 # Plot Wasserstein Distance (WSD) for models over time and average
 if allframes:
+    compute_WSD = WSD_to_imposed_models or WSD_to_Bird2003
     if WSD_to_imposed_models:
         output_matlab_dir = '/Users/marlametternich/Documents/MATLAB/data/WSD_to_imposed_models'
-    else:
+    elif WSD_to_Bird2003:
         output_matlab_dir = '/Users/marlametternich/Documents/MATLAB/data/WSD_iCDF'
-    os.makedirs(output_matlab_dir, exist_ok=True)
-    
+    if compute_WSD:
+        os.makedirs(output_matlab_dir, exist_ok=True)
+
     fig3 = plt.figure(figsize=(8, 6))
     ax3 = fig3.add_subplot(111)
     ax3.set_xlabel('Time [Myr]' if plot_vs_time else 'Frame', fontweight='bold', fontname='Georgia', fontsize=font_size)
@@ -773,37 +816,38 @@ if allframes:
 
     for model_name in models:
         model_mask = called_models == model_name
-        model_valid_mask = model_mask & np.isfinite(W_by_pair)
-        model_valid_frames = np.sort(called_frames[model_valid_mask]) if np.any(model_valid_mask) else np.array([], dtype=np.int32)
+        if compute_WSD:
+            model_valid_mask = model_mask & np.isfinite(W_by_pair)
+            model_valid_frames = np.sort(called_frames[model_valid_mask]) if np.any(model_valid_mask) else np.array([], dtype=np.int32)
 
-        if np.any(model_valid_mask):
-            W_ave = float(np.nanmean(W_by_pair[model_valid_mask]))
-            print(f'Average Wasserstein distance for {model_name} W_ave = {W_ave:4.2f}')
-        else:
-            print(f'No valid frames for {model_name}, exporting NaN values.')
-            W_ave = np.nan
-            # continue
+            if np.any(model_valid_mask):
+                W_ave = float(np.nanmean(W_by_pair[model_valid_mask]))
+                print(f'Average Wasserstein distance for {model_name} W_ave = {W_ave:4.2f}')
+            else:
+                print(f'No valid frames for {model_name}, exporting NaN values.')
+                W_ave = np.nan
+                # continue
 
-        if model_valid_frames.size > 0:
-            model_min_frame = int(np.min(model_valid_frames))
-            model_max_frame = int(np.max(model_valid_frames))
-        else:
-            model_min_frame = 0
-            model_max_frame = 0
+            if model_valid_frames.size > 0:
+                model_min_frame = int(np.min(model_valid_frames))
+                model_max_frame = int(np.max(model_valid_frames))
+            else:
+                model_min_frame = 0
+                model_max_frame = 0
 
-        matlab_model_name = model_name
-        if not re.search(r'_eta\d{2}', matlab_model_name):
-            print('Adding eta21 to model name for MATLAB output filename')
-            matlab_model_name = re.sub(r'(ys\d{2,})', r'\1_eta21', matlab_model_name, count=1)
+            matlab_model_name = model_name
+            if not re.search(r'_eta\d{2}', matlab_model_name):
+                print('Adding eta21 to model name for MATLAB output filename')
+                matlab_model_name = re.sub(r'(ys\d{2,})', r'\1_eta21', matlab_model_name, count=1)
 
-        matlab_filename = f'{matlab_model_name}_{model_min_frame:04d}-{model_max_frame:04d}.mat'
-        matlab_filepath = os.path.join(output_matlab_dir, matlab_filename)
-        savemat(matlab_filepath, {
-            'W_ave': W_ave,
-            'model_name': matlab_model_name,
-            'frame': model_valid_frames.astype(np.int32),
-        })
-        print(f"Saved average WSD distance to {matlab_filepath}")
+            matlab_filename = f'{matlab_model_name}_{model_min_frame:04d}-{model_max_frame:04d}.mat'
+            matlab_filepath = os.path.join(output_matlab_dir, matlab_filename)
+            savemat(matlab_filepath, {
+                'W_ave': W_ave,
+                'model_name': matlab_model_name,
+                'frame': model_valid_frames.astype(np.int32),
+            })
+            print(f"Saved average WSD distance to {matlab_filepath}")
 
         # Also plot total number of plates vs time for all models
         # (all frames with usable plates, independent of whether a WSD could be computed)
@@ -830,7 +874,7 @@ if allframes:
             model_total_plate_count = [model_total_plate_count[i] for i in keep]
 
         if len(model_x_for_plot) > 0:
-            model_color = cmap[models.index(model_name) % len(cmap)]
+            model_color = model_color(model_name)
             ax3.plot(model_x_for_plot, model_total_plate_count,
                      linestyle='-', marker='o', linewidth=1.5, markersize=4,
                      color=model_color, label=model_name)
@@ -843,11 +887,11 @@ if allframes:
         for model_name in models:
             if model_name not in handles_by_label:
                 handles_by_label[model_name] = Line2D(
-                    [], [], color=cmap[models.index(model_name) % len(cmap)],
+                    [], [], color=model_color(model_name),
                     linestyle='-', linewidth=1.5, marker='o', markersize=4, label=model_name)
-        ordered_labels = [model_name for model_name in models if model_name in handles_by_label]
+        ordered_labels = [model_name for model_name in legend_models if model_name in handles_by_label]
         ax3.legend([handles_by_label[label] for label in ordered_labels],
-                   ordered_labels, loc='best', fontsize=font_size-6,
+                   [model_label(label) for label in ordered_labels], loc='best', fontsize=font_size-6,
                    framealpha=1, facecolor='white')
         # ax3.grid(True, linestyle='--', linewidth=0.5, alpha=0.5)
         fig3.tight_layout()
