@@ -19,24 +19,26 @@ from matplotlib.colors import SymLogNorm
 
 # MAPT3 importation
 from MAPT3.tessellation import PlateGather
+from MAPT3.io import points2VTK_series
 from boundaryFields import load_boundary_fields
 
 # ==================================================
 
 path  = './OPTIMIZED/'
 drive = '/Volumes/MarsBook'
-models = ['fDys30-sc']
+models = ['Dys30-sc']
 
 # Set allframes to True to automatically detect all available frames,
 # or False to use the manually specified frames list below
-allframes = False
+allframes = True
 # frames = [720, 740, 760, 780, 800, 820, 840, 860, 880, 900]
 frames = [1045]
 
 plotPBType = False
 if allframes: plotPBType = False 
-export_boundaries = False
+export_boundaries = True
 output_boundaries_dir = os.path.expanduser('~/Documents/MATLAB/data/MAPT3_boundaries')
+export_paraview = True   # write boundary points as one XDMF+HDF5 time series for Paraview to +op
 output_matlab_dir = os.path.expanduser('~/Documents/MATLAB/data/PBratios')
 output_dir = os.path.expanduser('~/Documents/Earth/Figures/PlateBoundaries/')
 
@@ -65,6 +67,7 @@ else:
 model_to_idx = {m: j for j, m in enumerate(models)}
 frac_sum_by_model = np.zeros((4, len(models)))
 frac_valid_count_by_model = np.zeros(len(models), dtype=int)
+pv_series = {m: {'frames': [], 'xyz': [], 'fields': []} for m in models}
 for i, (model_name, frame) in enumerate(called_pairs):
     file = f'{model_name}_{frame:05d}_optimized.h5'
     pg = PlateGather()
@@ -153,6 +156,12 @@ for i, (model_name, frame) in enumerate(called_pairs):
                 'hvorb': pg.hvorb,
                 'vrb': pg.vrb
             })
+        if export_paraview:
+            # Project the nondimensional boundary points onto the dimensional surface radius
+            scale = pg.rsurf_dim / np.sqrt(pg.xb**2 + pg.yb**2 + pg.zb**2)
+            pv_series[model_name]['frames'].append(frame)
+            pv_series[model_name]['xyz'].append(np.column_stack((pg.xb*scale, pg.yb*scale, pg.zb*scale)))
+            pv_series[model_name]['fields'].append({'pbtype': pg.pbtype, 'hdivb': pg.hdivb, 'hvorb': pg.hvorb, 'vrb': pg.vrb})
     else:
         print("No plate boundaries detected, skipping perimeter and length calculations. Entering NaNs.")
         convf = np.nan
@@ -167,6 +176,19 @@ for i, (model_name, frame) in enumerate(called_pairs):
         frac_valid_count_by_model[j] += 1
     print('-'*30)
     print('-'*30)
+
+# Write the plate boundaries of all frames as one time series per model for Paraview
+# (time values taken from earthDmods.pvd so that they match the model output)
+if export_paraview:
+    for m, ser in pv_series.items():
+        if len(ser['frames']) == 0:
+            continue
+        opdir = f'{drive}/Earth/Models/{m}/+op/'
+        pvd = open(os.path.join(opdir, 'earthDmods.pvd')).read()
+        pvd_times = {int(f): float(t) for t, f in re.findall(r'timestep="([^"]+)"[^>]*file="earthDmods_ALL(\d+)\.vtu"', pvd)}
+        Myr2s = 365.24*24*3600*1e6   # model output in Paraview is in seconds
+        times = [pvd_times.get(f, float(f)) * Myr2s for f in ser['frames']]
+        points2VTK_series(ser['xyz'], ser['fields'], times, f'{m}_boundaries', path=opdir)
 
 # Build 4 x number_of_models average array
 # row 1: convf, row 2: divf, row 3: traf, row 4: othf

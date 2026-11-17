@@ -25,7 +25,7 @@ pthreshold = Project.pmin # here, all the values used for the tessellation
 
 # Models to plot: one column per model (e.g. 1 or 2 models), with the maps stacked in each column
 models = ['fDys30-sc', 'Dys30-sc']
-frames = [1045, 1045]
+frames = [1020, 1045]
 lastframe = True       # True = plot the last optimized frame of each model (frames above is then ignored)
 drive = '/Volumes/MarsBook'
 size_cutoff = 48400    # km^2: plates smaller than this count as non-rigid (220x220km, as per Janin et al. 2025); None = no size filtering

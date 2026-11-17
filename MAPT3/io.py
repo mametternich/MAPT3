@@ -378,3 +378,140 @@ def shell2VTK(X,Y,Z,V,fname,fieldName,path='./',verbose=True,creat_pointID=True)
     im('Files generated:',pName,verbose)
     im('  -> '+path+xdmf_file,pName,verbose)
     im('  -> '+path+h5_file,pName,verbose)
+
+
+
+def points2VTK(X,Y,Z,fields,fname,path='./',verbose=True):
+    """
+    Exports a cloud of N points (X,Y,Z) carrying several scalar fields as
+    a XDMF+HDF5 file readable by Paraview (e.g. plate boundary points).
+
+    Args:
+        X (np.ndarray, shape: (N)): X coordinates of points
+        Y (np.ndarray, shape: (N)): Y coordinates of points
+        Z (np.ndarray, shape: (N)): Z coordinates of points
+        fields (dict): {fieldName: np.ndarray of shape (N)} scalar fields
+                            to attach to the points
+        fname (str): name of the file (without extension) to export the VTK
+        path (str, optional): path of the directory to save the file.
+                            Defaults: './'
+        verbose (bool, optional): Option controling the verbose output on the
+                            terminal. Defaults: True
+    """
+    pName = 'points2VTK'
+    im('Exportation of a point cloud for Paraview',pName,verbose)
+
+    nod = len(X)
+
+    if path[-1] != '/':
+        path += '/'
+
+    xdmf_file = fname + '.xdmf'
+    h5_file   = fname + '.h5'
+
+    points = np.zeros((nod,3))
+    points[:,0] = X
+    points[:,1] = Y
+    points[:,2] = Z
+    # --- Write the XDMF file
+    im('  -> Writing the instruction file (XDMF)',pName,verbose)
+    fid = open(path+xdmf_file,'w')
+    fid.write('<?xml version="1.0" ?>'+'\n')
+    fid.write('<!DOCTYPE Xdmf SYSTEM "Xdmf.dtd" []>'+'\n')
+    fid.write('<Xdmf xmlns:xi="http://www.w3.org/2003/XInclude" Version="2.2">'+'\n')
+    fid.write('  <Domain>'+'\n')
+    fid.write('    <Grid GridType="Uniform">'+'\n')
+    fid.write('      <Topology TopologyType="Polyvertex" NumberOfElements="%s" NodesPerElement="1"/>'%nod+'\n')
+    fid.write('      <Geometry GeometryType="XYZ">'+'\n')
+    fid.write('        <DataItem Dimensions="%s 3" NumberType="Float" Precision="8" Format="HDF">'%nod+h5_file+':/Geometry/Points</DataItem>'+'\n')
+    fid.write('      </Geometry>'+'\n')
+    # --- Fields
+    for fieldName in fields.keys():
+        fid.write('      <Attribute Name="'+fieldName+'" Active="1" AttributeType="Scalar" Center="Node">'+'\n')
+        fid.write('        <DataItem Dimensions="%s" NumberType="Float" Precision="8" Format="HDF">'%nod+h5_file+':/Node/'+fieldName+'</DataItem>'+'\n')
+        fid.write('      </Attribute>'+'\n')
+    # --- close
+    fid.write('    </Grid>'+'\n')
+    fid.write('  </Domain>'+'\n')
+    fid.write('</Xdmf>')
+    fid.close()
+    # --- write the H5 file
+    im('  -> Writing the data file (HDF5)',pName,verbose)
+    fid = h5py.File(path+h5_file,'w')
+    dset = fid.create_dataset('/Geometry/Points', data = points)
+    for fieldName, V in fields.items():
+        dset = fid.create_dataset('/Node/'+fieldName, data = np.asarray(V,dtype=np.float64))
+    fid.close()
+    # --- Finish!
+    im('Process complete',pName,verbose)
+    im('Files generated:',pName,verbose)
+    im('  -> '+path+xdmf_file,pName,verbose)
+    im('  -> '+path+h5_file,pName,verbose)
+
+
+
+def points2VTK_series(XYZ,fields,times,fname,path='./',verbose=True):
+    """
+    Exports a time series of point clouds carrying several scalar fields as
+    a single XDMF+HDF5 file readable by Paraview (Temporal collection).
+
+    Args:
+        XYZ (list of np.ndarray, shape: (N_i,3)): coordinates of the points
+                            for each time step
+        fields (list of dict): for each time step, {fieldName: np.ndarray
+                            of shape (N_i)} scalar fields attached to the points
+        times (list of float): time value of each time step
+        fname (str): name of the file (without extension) to export the VTK
+        path (str, optional): path of the directory to save the file.
+                            Defaults: './'
+        verbose (bool, optional): Option controling the verbose output on the
+                            terminal. Defaults: True
+    """
+    pName = 'points2VTK_series'
+    im('Exportation of a time series of point clouds for Paraview',pName,verbose)
+
+    if path[-1] != '/':
+        path += '/'
+
+    xdmf_file = fname + '.xdmf'
+    h5_file   = fname + '.h5'
+
+    # --- Write the XDMF file
+    im('  -> Writing the instruction file (XDMF)',pName,verbose)
+    fid = open(path+xdmf_file,'w')
+    fid.write('<?xml version="1.0" ?>'+'\n')
+    fid.write('<!DOCTYPE Xdmf SYSTEM "Xdmf.dtd" []>'+'\n')
+    fid.write('<Xdmf xmlns:xi="http://www.w3.org/2003/XInclude" Version="2.2">'+'\n')
+    fid.write('  <Domain>'+'\n')
+    fid.write('    <Grid Name="TimeSeries" GridType="Collection" CollectionType="Temporal">'+'\n')
+    for i in range(len(times)):
+        nod = XYZ[i].shape[0]
+        grp = h5_file+':/t%05d/'%i
+        fid.write('      <Grid Name="t%05d" GridType="Uniform">'%i+'\n')
+        fid.write('        <Time Value="%.15e"/>'%times[i]+'\n')
+        fid.write('        <Topology TopologyType="Polyvertex" NumberOfElements="%s" NodesPerElement="1"/>'%nod+'\n')
+        fid.write('        <Geometry GeometryType="XYZ">'+'\n')
+        fid.write('          <DataItem Dimensions="%s 3" NumberType="Float" Precision="8" Format="HDF">'%nod+grp+'Points</DataItem>'+'\n')
+        fid.write('        </Geometry>'+'\n')
+        for fieldName in fields[i].keys():
+            fid.write('        <Attribute Name="'+fieldName+'" Active="1" AttributeType="Scalar" Center="Node">'+'\n')
+            fid.write('          <DataItem Dimensions="%s" NumberType="Float" Precision="8" Format="HDF">'%nod+grp+fieldName+'</DataItem>'+'\n')
+            fid.write('        </Attribute>'+'\n')
+        fid.write('      </Grid>'+'\n')
+    fid.write('    </Grid>'+'\n')
+    fid.write('  </Domain>'+'\n')
+    fid.write('</Xdmf>')
+    fid.close()
+    # --- write the H5 file
+    im('  -> Writing the data file (HDF5)',pName,verbose)
+    fid = h5py.File(path+h5_file,'w')
+    for i in range(len(times)):
+        dset = fid.create_dataset('/t%05d/Points'%i, data = np.asarray(XYZ[i],dtype=np.float64))
+        for fieldName, V in fields[i].items():
+            dset = fid.create_dataset('/t%05d/'%i+fieldName, data = np.asarray(V,dtype=np.float64))
+    fid.close()
+    # --- Finish!
+    im('Process complete',pName,verbose)
+    im('Files generated:',pName,verbose)
+    im('  -> '+path+xdmf_file,pName,verbose)
+    im('  -> '+path+h5_file,pName,verbose)

@@ -302,8 +302,9 @@ models.append('Dys50-sc')   #4.6% non-rigid
 
 # models.append('fDys30_eta20-sc')
 
-allframes = False # True = automatically detect all available frames, False to use the manually specified frames list below
-last_frame = True # True = use the highest available frame of each model instead of the frames list below (only if allframes = False)
+allframes = True # True = automatically detect all available frames, False to use the manually specified frames list below
+last_frame = False # True = use the highest available frame of each model instead of the frames list below (only if allframes = False)
+frames = [1057,1054,1045,1045,1017,1012,1032,1032] #for eta21 free/plate-driven
 WSD_to_imposed_models = False # pairs each plate-driven model (e.g. Dys30-sc) with its free counterpart (fDys30-sc) by name; order in 'models' does not matter
 WSD_to_Bird2003 = False # requires Bird 2003 reference distribution in the 'path_to_sizedistrData' variable below
 filtering = True       # filter out non-rigid plates
@@ -311,8 +312,9 @@ size_cutoff = 48400    # km^2: minimum plate size to consider (220x220km, as per
 plot_theoCurve = True  # include theoretical curve of Alexandre Janin
 plotSpread = False # only if allframes = True
 plot_step = True  # use step plots for CCDF/PDF instead of line plots
-plot_vs_time = False  # total plate count vs model time [Myr] (from StagYY output on the hard drives) instead of vs frame
-frames = [1057,1054,1045,1045,1017,1012,1032,1032] #for eta21 free/plate-driven
+plot_vs_time = True  # total plate count vs time before present [Ma] (from StagYY output on the hard drives) instead of vs frame
+present_time = 1000  # Myr: model time taken as present day (0 Ma); age = present_time - model time
+plot_non_rigid_panel = True  # add a panel below the plate-count plot with non-rigid surface % (needs filtering = True)
 
 # Plotting-related
 font_size = 16
@@ -615,7 +617,7 @@ for group_name, group_indices in group_defs:
     fig2 = plt.figure(figsize=(8, 6))
     ax2 = fig2.add_subplot(111)
     ax2.set_xlabel('Plate area (km'+r'$^2$'+')', fontweight='bold', fontname='Georgia', fontsize=font_size)
-    ax2.set_ylabel('Cumulative plate count', fontweight='bold', fontname='Georgia', fontsize=font_size)
+    ax2.set_ylabel('Cumulative Plate Count', fontweight='bold', fontname='Georgia', fontsize=font_size)
     ax2.tick_params(labelsize=font_size - 4)
     ax2.set_xscale('log')
     ax2.set_yscale('log')
@@ -728,11 +730,23 @@ if allframes:
     if compute_WSD:
         os.makedirs(output_matlab_dir, exist_ok=True)
 
-    fig3 = plt.figure(figsize=(8, 6))
-    ax3 = fig3.add_subplot(111)
-    ax3.set_xlabel('Time [Myr]' if plot_vs_time else 'Frame', fontweight='bold', fontname='Georgia', fontsize=font_size)
-    ax3.set_ylabel('Total plate count', fontweight='bold', fontname='Georgia', fontsize=font_size)
-    ax3.tick_params(labelsize=font_size - 4)
+    # Non-rigid surface % only exists when plates are filtered by rigidity
+    show_non_rigid_panel = plot_non_rigid_panel and filtering
+    xlabel3 = 'Time [Ma]' if plot_vs_time else 'Frame'
+    if show_non_rigid_panel:
+        # Plate count on top, slim non-rigid surface % panel below, sharing the x-axis
+        fig3, (ax3, ax3b) = plt.subplots(2, 1, figsize=(8, 8), sharex=True,
+                                         gridspec_kw={'height_ratios': [3, 1], 'hspace': 0.05})
+        ax3b.set_xlabel(xlabel3, fontweight='bold', fontname='Georgia', fontsize=font_size+6)
+        ax3b.set_ylabel('Non-rigid\n[%]', fontweight='bold', fontname='Georgia', fontsize=font_size+2)
+        ax3b.tick_params(labelsize=font_size+2)
+    else:
+        fig3 = plt.figure(figsize=(8, 6))
+        ax3 = fig3.add_subplot(111)
+        ax3.set_xlabel(xlabel3, fontweight='bold', fontname='Georgia', fontsize=font_size+6)
+    ax3.set_ylabel('Total plate count', fontweight='bold', fontname='Georgia', fontsize=font_size+6)
+    ax3.tick_params(labelsize=font_size+2)
+    ax3.set_ylim(0,120)
 
     for model_name in models:
         model_mask = called_models == model_name
@@ -773,6 +787,7 @@ if allframes:
         # (all frames with usable plates, independent of whether a WSD could be computed)
         model_valid_indices = np.where(model_mask & valid_mask)[0]
         model_total_plate_count = []
+        model_non_rigid_pct = []
         model_frames_for_plot = []
 
         if model_valid_indices.size > 0:
@@ -780,28 +795,37 @@ if allframes:
             order = np.argsort(called_frames[model_valid_indices])
             for idx in model_valid_indices[order]:
                 frame = int(called_frames[idx])
-                _, cumul, _, _, _, _, _ = frame_data[(model_name, frame)]['raw']
-                if len(cumul) == 0 or not np.isfinite(cumul[0]) or cumul[0] <= 0:
+                # number of plates kept after filtering (cumul[0] would miss the smallest plate: CCDF counts data > bins[0] = min)
+                n_plates = frame_data[(model_name, frame)]['pg'].nop
+                if n_plates <= 0:
                     continue
                 model_frames_for_plot.append(frame)
-                model_total_plate_count.append(float(cumul[0]))
+                model_total_plate_count.append(float(n_plates))
+                fd = frame_data[(model_name, frame)]
+                model_non_rigid_pct.append(100.0 * fd['non_rigid_area'] / fd['total_area'] if fd['total_area'] > 0 else np.nan)
 
         model_x_for_plot = model_frames_for_plot
         if plot_vs_time and len(model_frames_for_plot) > 0:
             frame_times = get_frame_times(model_name, model_frames_for_plot)
             keep = [i for i, frame in enumerate(model_frames_for_plot) if frame in frame_times]
-            model_x_for_plot = [frame_times[model_frames_for_plot[i]] for i in keep]
+            model_x_for_plot = [present_time - frame_times[model_frames_for_plot[i]] for i in keep]
             model_total_plate_count = [model_total_plate_count[i] for i in keep]
+            model_non_rigid_pct = [model_non_rigid_pct[i] for i in keep]
 
         if len(model_x_for_plot) > 0:
             model_color = get_model_color(model_name)
             ax3.plot(model_x_for_plot, model_total_plate_count,
                      linestyle='-', marker='o', linewidth=1.5, markersize=4,
                      color=model_color, label=model_name)
+            if show_non_rigid_panel:
+                ax3b.plot(model_x_for_plot, model_non_rigid_pct,
+                          linestyle='-', linewidth=1.2, color=model_color)
         else:
             print(f'No valid cumulative[0] values to plot for {model_name}.')
 
     if len(ax3.lines) > 0:
+        if plot_vs_time:
+            ax3.set_xlim(left=max(ax3.get_xlim()), right=0)  # past on the left, present (0 Ma) on the right
         handles, labels = ax3.get_legend_handles_labels()
         handles_by_label = dict(zip(labels, handles))
         for model_name in models:
@@ -810,11 +834,14 @@ if allframes:
                     [], [], color=get_model_color(model_name),
                     linestyle='-', linewidth=1.5, marker='o', markersize=4, label=model_name)
         ordered_labels = [model_name for model_name in legend_models if model_name in handles_by_label]
-        ax3.legend([handles_by_label[label] for label in ordered_labels],
-                   [model_label(label) for label in ordered_labels], loc='best', fontsize=font_size-6,
-                   framealpha=1, facecolor='white')
+        # ax3.legend([handles_by_label[label] for label in ordered_labels],
+        #            [model_label(label) for label in ordered_labels], loc='best', fontsize=font_size-6,
+        #            framealpha=1, facecolor='white')
         # ax3.grid(True, linestyle='--', linewidth=0.5, alpha=0.5)
-        fig3.tight_layout()
+        if show_non_rigid_panel:
+            ax3b.set_ylim(bottom=0)
+        else:
+            fig3.tight_layout()  # tight_layout would undo the small hspace between the two panels
         outpath3 = os.path.join('/Users/marlametternich/Documents/Earth/Figures/PlateSizeDistr/', 'allmodels_total_plates_vs_' + ('time' if plot_vs_time else 'frame') + '.png')
         fig3.savefig(outpath3, dpi=300, transparent=True, bbox_inches='tight')
         print(f"Saved total-plate-count figure to {outpath3}")

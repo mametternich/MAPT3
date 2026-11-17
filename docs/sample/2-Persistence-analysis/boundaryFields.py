@@ -25,6 +25,7 @@ def load_boundary_fields(pg, model, frame, drive):
     coords = vtk_to_numpy(vtk_data.GetPoints().GetData())
     div_v = vtk_to_numpy(vtk_data.GetPointData().GetArray('div_v'))
     vor_v = vtk_to_numpy(vtk_data.GetPointData().GetArray('vor_v'))
+    pg.rsurf_dim = np.mean(np.linalg.norm(coords, axis=1))   # dimensional radius of the surface (m)
 
     # Calculate divergence & vorticity on the plate boundary points (interpolate in Cartesian coordinates)
     pg.hdivb = griddata(coords, div_v, (pg.xb,pg.yb,pg.zb), method='nearest')
