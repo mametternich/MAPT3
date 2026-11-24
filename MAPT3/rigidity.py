@@ -170,7 +170,12 @@ def plates_rigidity(pg,path2cache=None,path2h5=None,verbose=False):
         fid = h5py.File(path2cache,'r')
         pointID = np.array(fid['pointID'])
         rigidity = np.array(fid['rigidity']).astype(bool)
+        cached_fs = int(np.array(fid['fragment_size'])[0]) if 'fragment_size' in fid else None
         fid.close()
+        if cached_fs != Project.fragment_size:
+            print(f'Rigidity cache made with fragment_size={cached_fs}, now {Project.fragment_size}: recomputing')
+            cache_ok = False
+    if cache_ok:
         sorter = np.argsort(pointID)
         loc = sorter[np.minimum(np.searchsorted(pointID,pg.pointID,sorter=sorter),len(sorter)-1)]
         found = pointID[loc] == pg.pointID
@@ -189,7 +194,7 @@ def plates_rigidity(pg,path2cache=None,path2h5=None,verbose=False):
     for pID in np.unique(pg.plateID):
         mask = pg.plateID == pID
         wx,wy,wz = pg.get_rotation(pID,r=resampling_param(np.count_nonzero(mask)),plot=False)
-        plate_rigidity[pID] = bool(rigid(pg,pID,wx,wy,wz,pg.P11,pg.P12))
+        plate_rigidity[pID] = bool(rigid(pg,pID,wx,wy,wz,pg.P11,pg.P12,fragment_size=Project.fragment_size))
         rigidity[mask] = plate_rigidity[pID]
         if verbose:
             print(f'  Plate {pID}: {"Rigid" if plate_rigidity[pID] else "Non-rigid"}')
@@ -197,6 +202,7 @@ def plates_rigidity(pg,path2cache=None,path2h5=None,verbose=False):
         fid = h5py.File(path2cache,'w')
         fid.create_dataset('pointID', data = pg.pointID)
         fid.create_dataset('rigidity', data = rigidity)
+        fid.create_dataset('fragment_size', data = np.array([Project.fragment_size]))
         fid.close()
     return plate_rigidity
 

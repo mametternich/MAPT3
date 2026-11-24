@@ -25,20 +25,20 @@ from boundaryFields import load_boundary_fields
 # ==================================================
 
 path  = './OPTIMIZED/'
-drive = '/Volumes/MarsBook'
-models = ['Dys30-sc']
+drive = '/Volumes/EarthBook'
+models = ['fDys40-sc']
 
 # Set allframes to True to automatically detect all available frames,
 # or False to use the manually specified frames list below
-allframes = True
+allframes = False
 # frames = [720, 740, 760, 780, 800, 820, 840, 860, 880, 900]
-frames = [1045]
+frames = [1017]
 
-plotPBType = False
+plotPBType = True
 if allframes: plotPBType = False 
 export_boundaries = True
 output_boundaries_dir = os.path.expanduser('~/Documents/MATLAB/data/MAPT3_boundaries')
-export_paraview = True   # write boundary points as one XDMF+HDF5 time series for Paraview to +op
+export_paraview = False   # write boundary points as one XDMF+HDF5 time series for Paraview to +op
 output_matlab_dir = os.path.expanduser('~/Documents/MATLAB/data/PBratios')
 output_dir = os.path.expanduser('~/Documents/Earth/Figures/PlateBoundaries/')
 

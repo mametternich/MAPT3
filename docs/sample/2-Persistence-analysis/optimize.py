@@ -17,7 +17,6 @@ from MAPT3.generics import intstringer
 from MAPT3.tessellation import PlateGather
 from MAPT3.project import Project
 from MAPT3.optimize import optimize, resampling_param
-from MAPT3.rigidity import rigid as rigid_rigidity  # Use alias to avoid conflict
 
 # Load the project parameters
 Project.set('../myparameters.py')
@@ -30,14 +29,15 @@ Project.set('../myparameters.py')
 pthreshold = Project.pmin # here, all the values used for the tessellation
 
 # Tessellation that will be optimized   
-models = ['fDys20-sc', 'fDys30-sc', 'fDys40-sc', 'fDys50-sc']
+# models = ['fDys20-sc', 'fDys30-sc', 'fDys40-sc', 'fDys50-sc']
+models = ['Dys30-sc']
 # models = ['fDys20-ysg-sc', 'fDys20_eta20-ysg-sc']
 # models = ['Dys30-sc','Dys30_eta20-sc','Dys40_eta20-sc','Dys50-sc','Dys50_eta20-sc']
 # models = ['fDys20_eta20-sc','fDys30_eta20-sc','fDys50_eta20-sc']
 
 # Set allframes to True to automatically detect all available frames,
 # or False to use the manually specified frames list below
-allframes = True
+allframes = False
 
 # frames = [920, 940, 960, 980, 1000, 1020, 1040, 1053]
 frames = [1045]

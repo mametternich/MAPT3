@@ -11,6 +11,7 @@ from MAPT3.project import Project
 from MAPT3.optimize import optimize, resampling_param
 from MAPT3.rigidity import plates_rigidity, rigid_plates_mask
 from boundaryFields import load_boundary_fields
+from frameToTime import get_frame_times  # frame -> model time, read from StagYY output on the hard drives
 
 # Scientific colour map importation
 import sys
@@ -24,13 +25,18 @@ Project.set('../myparameters.py')
 pthreshold = Project.pmin # here, all the values used for the tessellation
 
 # Models to plot: one column per model (e.g. 1 or 2 models), with the maps stacked in each column
-models = ['fDys30-sc', 'Dys30-sc']
-frames = [1020, 1045]
+# models = ['fDys30-sc', 'Dys30-sc']
+models = ['fDys40-sc']
+frames = [1045]
 lastframe = True       # True = plot the last optimized frame of each model (frames above is then ignored)
-drive = '/Volumes/MarsBook'
+drive = '/Volumes/EarthBook'
 size_cutoff = 48400    # km^2: plates smaller than this count as non-rigid (220x220km, as per Janin et al. 2025); None = no size filtering
 
-title_font = dict(fontweight='bold', fontname='Georgia', fontsize=16)
+model_labels = {'fDys30-sc': 'Self-consistent', 'Dys30-sc': 'Plate-driven'}  # display names (fallback: model name)
+present_time = 1000     # Myr: model time taken as present day (0 Ma), as in plateSizeDistr.py
+
+model_title_font = dict(fontweight='bold', fontname='Georgia', fontsize=22)
+title_font = dict(fontweight='bold', fontname='Georgia', fontsize=19)
 label_font = dict(fontname='Georgia', fontsize=12)
 
 
@@ -61,6 +67,9 @@ def analyse_model(model, frame):
     rigid_mask = rigid_plates_mask(pg_optimized, plate_rigidity, size_cutoff)
     nonrigid_frac = np.sum(pg_optimized.surfdim[~rigid_mask]) / np.sum(pg_optimized.surfdim)
 
+    # Total plate boundary length [km]: each boundary is shared by two plates, so half the summed perimeters
+    pb_length = np.sum(pg_optimized.peridim) / 2
+
     # Rigidity for all points: 0 = non-rigid, 1 = rigid
     point_rigidity = rigid_mask[np.searchsorted(np.unique(pg_optimized.plateID), pg_optimized.plateID)].astype(int)
 
@@ -84,16 +93,18 @@ def analyse_model(model, frame):
         'latb': pg_optimized.latb,
         'pbtype': pg_optimized.pbtype,
         'pb_fractions': pb_fractions,
+        'pb_length': pb_length,
     }
 
 
-def plot_column(fig, axes, d):
-    """Plot the tessellation map and the plate boundaries + rigidity map of one model, stacked in one column."""
+def plot_column(fig, axes, d, column_title):
+    """Plot the tessellation map and the plate boundaries + rigidity map of one model (column_title=None: no title)."""
     ax1, ax2 = axes
 
     # Model name above the column
-    ax1.text(0.5, 1.2, f"{d['model']} (frame {d['frame']})", transform=ax1.transAxes,
-             ha='center', va='bottom', **title_font)
+    if column_title is not None:
+        ax1.text(0.5, 1.2, column_title, transform=ax1.transAxes,
+                 ha='center', va='bottom', **model_title_font)
 
     ax1.set_title('Tessellation', **title_font)
     ax1.set_global()
@@ -148,16 +159,34 @@ if lastframe:
     frames = [last_optimized_frame(model) for model in models]
 data = [analyse_model(model, frame) for model, frame in zip(models, frames)]
 
+# Column titles: the model name, or the time before present [Ma] when comparing time steps of a single model
+if len(set(models)) == 1 and len(models) > 1:
+    frame_times = get_frame_times(models[0], frames)
+    column_titles = [f'{round(present_time - frame_times[fr]) + 0:.0f} Ma' if fr in frame_times else f'Frame {fr}'
+                     for fr in frames]
+else:
+    column_titles = [model_labels.get(model, model) for model in models]
+
 ncol = len(data)
-fig, axes = plt.subplots(2, ncol, figsize=(6*ncol, 9), squeeze=False,
-                         subplot_kw={'projection': ccrs.Robinson()})
-legends = [plot_column(fig, axes[:, j], d) for j, d in enumerate(data)]
+if ncol == 1:
+    # Single model and frame: both maps side by side, without the model title
+    fig, axes = plt.subplots(1, 2, figsize=(12, 4.5), subplot_kw={'projection': ccrs.Robinson()})
+    legends = [plot_column(fig, axes, data[0], None)]
+else:
+    fig, axes = plt.subplots(2, ncol, figsize=(6*ncol, 9), squeeze=False,
+                             subplot_kw={'projection': ccrs.Robinson()})
+    legends = [plot_column(fig, axes[:, j], d, title) for j, (d, title) in enumerate(zip(data, column_titles))]
 plt.tight_layout()
-for legend_ax, handles in legends:
-    fig.legend(handles=handles, loc='center', ncol=5,
-               bbox_to_anchor=(0.5, 0.5), bbox_transform=legend_ax.transAxes,
-               frameon=False, handletextpad=0.1, columnspacing=0.6,
-               prop={'family': 'Georgia', 'size': 12})
+for (legend_ax, handles), d in zip(legends, data):
+    leg = fig.legend(handles=handles, loc='center', ncol=5,
+                     bbox_to_anchor=(0.5, 0.5), bbox_transform=legend_ax.transAxes,
+                     frameon=False, handletextpad=0.1, columnspacing=0.6,
+                     prop={'family': 'Georgia', 'size': 12})
+    # Total plate boundary length just beneath the legend
+    fig.canvas.draw()
+    bbox = leg.get_window_extent().transformed(fig.transFigure.inverted())
+    fig.text((bbox.x0 + bbox.x1) / 2, bbox.y0 - 0.015,f"Total plate boundary length: {d['pb_length']:,.0f} km",
+             ha='center', va='top', **label_font)
 
 # Save the figure: in the model folder for one model, in Figures/PlateTessellation for a comparison
 names = '_vs_'.join(f"{d['model']}_{d['frame']:05d}" for d in data)

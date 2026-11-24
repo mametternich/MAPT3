@@ -56,7 +56,7 @@ rseed = 5730
 # considered as rigid.
 # (area in number of surface point (here
 # by default, 0.8% total surface))
-# fragment_size = int(nop*0.8/100) # ~800 has not been used for optimization.py so far, so take default
+fragment_size = int(nop*0.8/100) # ~800 has not been used for optimization.py so far, so take default
 
 
 

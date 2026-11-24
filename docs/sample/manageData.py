@@ -14,7 +14,7 @@ dry_run = 0     # if 1, only report what would be deleted without removing anyth
 delete_targets = 'optimized'
 
 models = []
-models.append('fDys30-sc')
+# models.append('fDys30-sc')
 # models.append('fDys40-sc')
 # models.append('fDys40_eta20-sc')
 # models.append('fDys20-ysg-sc')
@@ -26,7 +26,7 @@ models.append('fDys30-sc')
 # models.append('fDys40_eta20-ysg-sc')
 # models.append('fDys50_eta20-ysg-sc')
 # models.append('Dys20-sc')
-# models.append('Dys30-sc')
+models.append('Dys30-sc')
 # models.append('Dys40-sc')
 # models.append('Dys50-sc')
 # models.append('Dys20_eta20-sc')

@@ -303,7 +303,7 @@ models.append('Dys50-sc')   #4.6% non-rigid
 # models.append('fDys30_eta20-sc')
 
 allframes = True # True = automatically detect all available frames, False to use the manually specified frames list below
-last_frame = False # True = use the highest available frame of each model instead of the frames list below (only if allframes = False)
+last_frame = True # True = use the highest available frame of each model instead of the frames list below (only if allframes = False)
 frames = [1057,1054,1045,1045,1017,1012,1032,1032] #for eta21 free/plate-driven
 WSD_to_imposed_models = False # pairs each plate-driven model (e.g. Dys30-sc) with its free counterpart (fDys30-sc) by name; order in 'models' does not matter
 WSD_to_Bird2003 = False # requires Bird 2003 reference distribution in the 'path_to_sizedistrData' variable below
@@ -383,7 +383,7 @@ def model_label(model_name):
     is_free, ys = model_key(model_name)
     if ys is None:
         return model_name
-    return ('free' if is_free else 'plate-driven') + r', $\sigma_\mathrm{yield}$ = ' + f'{ys} MPa'
+    return ('self-consistent' if is_free else 'plate-driven') + r', $\sigma_\mathrm{yield}$ = ' + f'{ys} MPa'
 
 # Legend order: all free models first, then plate-driven, each sorted by yield stress
 legend_models = sorted(models, key=lambda m: (not model_key(m)[0], model_key(m)[1] or 0))
@@ -533,7 +533,7 @@ for group_name, group_indices in group_defs:
     fig1 = plt.figure(figsize=(8, 6))
     ax1 = fig1.add_subplot(111)
     ax1.set_xlabel('Plate area (km'+r'$^2$'+')', fontweight='bold', fontname='Georgia', fontsize=font_size)
-    ax1.set_ylabel('Probability Density', fontweight='bold', fontname='Georgia', fontsize=font_size)
+    ax1.set_ylabel('Probability density', fontweight='bold', fontname='Georgia', fontsize=font_size)
     ax1.tick_params(labelsize=font_size - 4)
     ax1.set_xscale('log')
     ax1.set_yscale('log')
@@ -617,7 +617,7 @@ for group_name, group_indices in group_defs:
     fig2 = plt.figure(figsize=(8, 6))
     ax2 = fig2.add_subplot(111)
     ax2.set_xlabel('Plate area (km'+r'$^2$'+')', fontweight='bold', fontname='Georgia', fontsize=font_size)
-    ax2.set_ylabel('Cumulative Plate Count', fontweight='bold', fontname='Georgia', fontsize=font_size)
+    ax2.set_ylabel('Cumulative plate count', fontweight='bold', fontname='Georgia', fontsize=font_size)
     ax2.tick_params(labelsize=font_size - 4)
     ax2.set_xscale('log')
     ax2.set_yscale('log')
@@ -819,7 +819,8 @@ if allframes:
                      color=model_color, label=model_name)
             if show_non_rigid_panel:
                 ax3b.plot(model_x_for_plot, model_non_rigid_pct,
-                          linestyle='-', linewidth=1.2, color=model_color)
+                          linestyle='-', marker='o', linewidth=1.5, markersize=4,
+                          color=model_color)
         else:
             print(f'No valid cumulative[0] values to plot for {model_name}.')
 
