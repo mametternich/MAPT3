@@ -312,6 +312,7 @@ size_cutoff = 48400    # km^2: minimum plate size to consider (220x220km, as per
 plot_theoCurve = True  # include theoretical curve of Alexandre Janin
 plotSpread = False # only if allframes = True
 plot_step = True  # use step plots for CCDF/PDF instead of line plots
+min_plates = 10   # plot CCDF/PDF only for models with more than this many plates at present day
 plot_vs_time = True  # total plate count vs time before present [Ma] (from StagYY output on the hard drives) instead of vs frame
 present_time = 1000  # Myr: model time taken as present day (0 Ma); age = present_time - model time
 plot_non_rigid_panel = True  # add a panel below the plate-count plot with non-rigid surface % (needs filtering = True)
@@ -388,6 +389,20 @@ def model_label(model_name):
 # Legend order: all free models first, then plate-driven, each sorted by yield stress
 legend_models = sorted(models, key=lambda m: (not model_key(m)[0], model_key(m)[1] or 0))
 
+def present_day_plate_count(model_name):
+    """Number of plates (after filtering) in the optimized frame closest to present_time."""
+    model_frames = [int(m.group(1)) for h5_file_path in glob.glob(os.path.join(path, f'{model_name}_*_optimized.h5'))
+                    if (m := re.search(rf'{re.escape(model_name)}_(\d+)_optimized\.h5', h5_file_path))]
+    frame_times = get_frame_times(model_name, model_frames)
+    if not frame_times:
+        raise RuntimeError(f'Cannot determine the present-day frame of {model_name}: no frame times available.')
+    frame = min(frame_times, key=lambda fr: abs(frame_times[fr] - present_time))
+    info = frame_data.get((model_name, frame)) or prepare_frame_distributions(
+        path, model_name, frame, path_to_sizedistrData, filtering=filtering, size_cutoff=size_cutoff)
+    n_plates = info['pg'].nop if info is not None else 0
+    print(f'Present day of {model_name}: frame {frame} ({frame_times[frame]:.1f} Myr), {n_plates} plates')
+    return n_plates
+
 # === CHECKS & PREP ===
 if last_frame and allframes:
     print('WARNING: last_frame only works when allframes is False. Ignoring last_frame.')
@@ -459,6 +474,12 @@ for idx, (model_name, frame) in enumerate(called_pairs):
 if not np.any(valid_mask):
     print('WARNING: No valid frames with usable plates were found. Nothing to plot.')
 
+# Models with enough plates at present day to show a CCDF/PDF
+distr_models = {m for m in models if present_day_plate_count(m) > min_plates}
+for m in models:
+    if m not in distr_models:
+        print(f'No CCDF/PDF for {m}: {min_plates} plates or fewer at present day.')
+
 # === Wasserstein distance + combined CCDF/PDF (if True) ===
 # Build plotting groups from index masks
 if allframes:
@@ -508,9 +529,10 @@ for idx in valid_indices:
 for group_name, group_indices in group_defs:
     group_indices = np.asarray(group_indices, dtype=np.int32)
     group_valid_indices = group_indices[valid_mask[group_indices]]
+    group_valid_indices = np.array([i for i in group_valid_indices if called_models[i] in distr_models], dtype=np.int32)
 
     if group_valid_indices.size == 0:
-        print(f'Skipping plots for {group_name}: no valid frames in this group.')
+        print(f'Skipping plots for {group_name}: no frames to plot in this group.')
         continue
 
     frames_used = called_frames[group_valid_indices].tolist()
@@ -795,7 +817,7 @@ if allframes:
             order = np.argsort(called_frames[model_valid_indices])
             for idx in model_valid_indices[order]:
                 frame = int(called_frames[idx])
-                # number of plates kept after filtering (cumul[0] would miss the smallest plate: CCDF counts data > bins[0] = min)
+                # number of plates kept after filtering
                 n_plates = frame_data[(model_name, frame)]['pg'].nop
                 if n_plates <= 0:
                     continue

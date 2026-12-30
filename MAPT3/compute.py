@@ -95,11 +95,9 @@ def distribution(data,binning='log',nbins=10,step=5,small='auto',earthSizeDistri
                     ['lin','log']. (Default, nbins=10)
         step (int, optional): binning every 'step' samples when
                     binning == 'step'. (Default, step=5)
-        small (float, optional): define a 'small' (not significant)
-                    value for the dataset (negligible quantity).
-                    Added to the sample with the maximum value.
-                    If small is "auto" then, define "small" as being
-                    1/1000 of the smallest value in the input dataset.
+        small (float, optional): relative padding of the last bin
+                    edge, max*(1+small), so that the largest sample
+                    falls inside the binned range. "auto" is 1e-3.
                     (Default, small = "auto")
         plot (bool, optional): If True then, produce a figure
                     displaying the resulting PDF.
@@ -117,9 +115,9 @@ def distribution(data,binning='log',nbins=10,step=5,small='auto',earthSizeDistri
     # sort the data
     sorted_data = np.sort(data)
 
-    # small
+    # small: relative padding of the last bin edge
     if small == "auto":
-        small = sorted_data[0]/1000
+        small = 1e-3
     elif np.isscalar(small):
         pass
     else:
@@ -131,20 +129,22 @@ def distribution(data,binning='log',nbins=10,step=5,small='auto',earthSizeDistri
             datamin = np.amin(data)
             datamax = np.amax(data)
             minbin  = datamin
-            maxbin  = datamax+(datamax-datamin)*small # make sure to keep the last one
+            maxbin  = datamax*(1+small) # make sure to keep the last one
             bins  = np.linspace(minbin,maxbin,nbins)
         elif binning == 'log':
             datamin = np.amin(data)
             datamax = np.amax(data)
             minbin  = np.log10(datamin)
-            maxbin  = np.log10(datamax+(datamax-datamin)*small)# make sure to keep the last one
+            maxbin  = np.log10(datamax*(1+small)) # make sure to keep the last one
             bins  = np.logspace(minbin,maxbin,nbins)
+            bins[0] = datamin # 10**log10(datamin) can round above datamin and drop the smallest sample
         elif binning == 'step':
             bins = list(sorted_data[::step])
             j = range(0,len(data),step)
             if j[-1] != len(data)-1:
                 bins.append(sorted_data[-1])
             bins = np.array(bins)
+            bins[-1] = sorted_data[-1]*(1+small) # make sure to keep the last one
             nbins = len(bins)
         else:
             print('ERROR: Unrecognized binning method')
@@ -159,7 +159,7 @@ def distribution(data,binning='log',nbins=10,step=5,small='auto',earthSizeDistri
     # compute the complementary cumulative distribution
     ccumul = np.zeros(nbins, dtype=np.float64)
     for i in range(nbins):
-        ccumul[i] = len(np.where(data > bins[i])[0])
+        ccumul[i] = len(np.where(data >= bins[i])[0])
 
     # compute the pdf by derivation of the complementary cumulative
     pdf   = np.zeros(nbins-1,dtype=np.float64)

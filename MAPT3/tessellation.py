@@ -2120,11 +2120,9 @@ class PlateGather:
                         ['lin','log']. (Default, nbins=10)
             step (int, optional): binning every 'step' samples when
                         binning == 'step'. (Default, step=5)
-            small (float, optional): define a 'small' (not significant)
-                        value for the dataset (negligible quantity).
-                        Added to the sample with the maximum value.
-                        If small is "auto" then, define "small" as being
-                        1/1000 of the smallest value in the input dataset.
+            small (float, optional): relative padding of the last bin
+                        edge, max*(1+small), so that the largest sample
+                        falls inside the binned range. "auto" is 1e-3.
                         (Default, small = "auto")
             plot (bool, optional): If True then, produce a figure
                         displaying the resulting PDF.
